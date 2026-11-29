@@ -35,6 +35,7 @@
   // only that goes into form history, and only if both are still so when the
   // form is sent (a page cannot rename the field or change what is in it).
   const typed = new WeakMap();
+  const autofilled = new WeakMap(); // field -> the value Loui filled in
   // Typing is what a key, a paste or a drop in the field does: each one lets
   // one input event through, and a key puts in one character at most. Script
   // typing (execCommand) makes input events the browser marks as trusted, but
@@ -45,7 +46,8 @@
   function byUser(e, el) {
     if (e.isComposing) return true;
     const s = struck;
-    if (!s || s.el !== el || performance.now() - s.at > 1000) return false;
+    // (The strike is used up by the next input, whenever it comes: a busy page may take a while.)
+    if (!s || s.el !== el || performance.now() - s.at > 5000) return false;
     struck = null; // one input per key, paste or drop
     if (s.type === 'keydown' && e.inputType === 'insertText' && (e.data || '').length > 1) return false;
     return true;
@@ -107,10 +109,16 @@
     if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
       let hit = document.elementFromPoint(x, y);
       while (hit?.shadowRoot?.elementFromPoint(x, y) && hit.shadowRoot.elementFromPoint(x, y) !== hit) hit = hit.shadowRoot.elementFromPoint(x, y);
-      if (hit !== el && !el.contains(hit) && !(hit?.control === el)) return false;
+      // (Its own label lying over it, as floating labels do, if one can see through it.)
+      if (hit !== el && !el.contains(hit) && !(hit?.control === el && seeThrough(hit))) return false;
     }
     return true;
   }
+  // A label one can see the field through: no background of its own.
+  const seeThrough = (label) => {
+    const style = getComputedStyle(label);
+    return alphaOf(style.backgroundColor) < 0.1 && style.backgroundImage === 'none';
+  };
   // How much of a colour shows (0 to 1), whatever syntax it is written in:
   // painted on a pixel and read back.
   const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -272,24 +280,64 @@
   }
 
   // ── noticing a form being sent ──────────────────────────────────────────
-  let lastSent = '';
-  function sent(scope) {
-    const fields = [], history = [];
+  // What is filled in, in a form (or on the page): the fields of known kinds,
+  // and what the user typed into ordinary text fields.
+  // Only what is the user's goes into an offer or form history: what they
+  // typed or chose themselves, or what Loui filled in for them, and only if
+  // it is still that. A page cannot have its own address offered for saving.
+  const shownValue = (el) => (isSelect(el) ? (el.selectedOptions[0]?.text || '') : String(el.value || '')).trim();
+  const theirs = (el, value) => typed.get(el)?.value === value || autofilled.get(el) === value;
+  function collect(scope) {
+    const fields = [], history = [], els = [];
     for (const el of fieldsIn(scope)) {
       if (!visible(el) || el.disabled) continue;
-      const value = isSelect(el) ? (el.selectedOptions[0]?.text || '').trim() : String(el.value || '').trim();
-      if (!value || value.length > MAX) continue;
+      const value = shownValue(el);
+      if (!value || value.length > MAX || !theirs(el, value)) continue;
       const kind = kindOf(el);
       if (kind && kind !== 'cc-csc') fields.push({ kind, value: isSelect(el) && kind.startsWith('cc-exp') ? el.value : value });
       const t = typed.get(el);
       if (historyOk(el) && t && t.key === keyOf(el) && t.value === value) history.push({ key: t.key, value });
+      els.push(el);
     }
-    if (!fields.length && !history.length) return;
+    return fields.length || history.length ? { fields, history, els } : null;
+  }
+
+  let lastSent = '';
+  let watching = 0;
+  function sent(scope) {
+    clearInterval(watching);
+    const found = collect(scope);
+    if (!found) return;
+    const { fields, history } = found;
     const text = JSON.stringify({ fields, history });
     if (text === lastSent) return; // a click and the submit it causes are one sending
     lastSent = text;
     setTimeout(() => { if (lastSent === text) lastSent = ''; }, 3000);
     send('sent', { fields, history, secure: isSecureContext });
+  }
+
+  // A click on a button that is not a submit button (a checkout's "Place
+  // order" that sends by script): what is filled in counts as sent only if
+  // the fields then go away, or the page moves on (main process), within a
+  // few seconds, as Chrome does it.
+  // The part of the page a button belongs to: the nearest box around it that
+  // holds fields (never the whole page).
+  function partOf(button) {
+    for (let n = button.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (n.querySelector('input, select, textarea')) return n;
+    }
+    return null;
+  }
+  const BACKS = /^(×|✕|x)$|\b(cancel|close|dismiss|back|previous|remove|delete|discard|clear|reset|collapse|hide|less|edit|change)\b/i;
+  function maybe(scope) {
+    const found = collect(scope);
+    if (!found) return;
+    send('maybe', { fields: found.fields, history: found.history, secure: isSecureContext });
+    clearInterval(watching);
+    let n = 0;
+    watching = setInterval(() => {
+      if (found.els.every((el) => !visible(el))) { clearInterval(watching); send('gone'); } else if (++n >= 20) clearInterval(watching);
+    }, 250);
   }
 
   function install() {
@@ -302,10 +350,24 @@
       if (!e.isTrusted) return;
       if (el === focused() && !open && !isSelect(el)) ask(el); // a drop-down has a list of its own
       // A submit button: what it sends may go by script rather than by a submit event.
-      const button = el?.closest?.('button, input[type=submit], input[type=image]');
-      const submits = button instanceof HTMLButtonElement ? button.type === 'submit' : !!button;
-      const form = submits && (button.form || button.closest('form'));
-      if (form) sent(form);
+      const button = el?.closest?.('button, input[type=submit], input[type=image], input[type=button], [role=button]');
+      const submits = button instanceof HTMLButtonElement ? button.type === 'submit' : !!button?.matches('input[type=submit], input[type=image]');
+      const form = button && (button.form || button.closest('form'));
+      if (submits && form) sent(form);
+      // Any other button, but one that closes or takes back (Cancel, ×, Back…),
+      // in a form or a part of the page of its own: see maybe().
+      else if (button && BACKS.test(`${button.textContent} ${button.getAttribute('aria-label') || ''} ${button.title || ''}`.trim())) {
+        clearInterval(watching);
+        send('cancel');
+      } else if (button) {
+        const part = form || partOf(button);
+        if (part) maybe(part);
+      }
+    }, true);
+    // A drop-down the user chose from themselves.
+    document.addEventListener('change', (e) => {
+      const el = targetOf(e);
+      if (e.isTrusted && isSelect(el)) typed.set(el, { key: keyOf(el), value: shownValue(el) });
     }, true);
     document.addEventListener('input', (e) => {
       const el = targetOf(e);
@@ -374,33 +436,82 @@
   // form, the fields around it on the page. Nothing hidden, disabled or
   // read-only, and nothing in another frame. card: a card's values only go in
   // on a secure page, and never into a field a card does not belong in.
+  // A fill is two steps. plan() picks the fields and says where on screen
+  // each one is; the main process then asks Chromium what is at those
+  // points, with pointer-events and without (a cover that lets clicks
+  // through is invisible to elementFromPoint, and so to seen()); fill()
+  // fills the planned fields but the ones found covered.
+  //
   // kind, key: what the field picked from was when the list was asked for. A
   // page gets the field's blur before the fill arrives: if by then the field
   // is gone, or is another kind of field, or is out of sight, nothing is filled.
-  function fill({ origin, values, card, text, kind, key }) {
-    if (location.origin !== origin || window !== window.top) return { filled: 0 };
+  let planned = null; // { request, els } (els[0]: the field picked from)
+  function plan(request) {
+    planned = null;
+    const { origin, card, kind, key } = request;
+    const text = request.text ? '' : null; // a form entry (its words come with fill())
+    if (location.origin !== origin || window !== window.top) return { ok: false };
     const at = field?.isConnected ? field : null;
-    if (!at || !(card ? inSight(at, { filters: false }) : seen(at, { filters: false }))) return { filled: 0 };
-    if (text != null ? !(historyOk(at) && keyOf(at) === key) : kindOf(at) !== kind) return { filled: 0 };
-    if (card && !isSecureContext) return { filled: 0 };
-    filling = true;
-    try {
-      if (text != null) return { filled: set(at, text) ? 1 : 0 };
-      let filled = 0;
+    if (!at || !(card ? inSight(at, { filters: false }) : seen(at, { filters: false }))) return { ok: false };
+    if (text != null ? !(historyOk(at) && keyOf(at) === key) : kindOf(at) !== kind) return { ok: false };
+    if (card && !isSecureContext) return { ok: false };
+    const els = [at];
+    if (text == null) {
       // An address goes no further than a screenful from the field picked from.
       const near = (el) => Math.abs(el.getBoundingClientRect().top - at.getBoundingClientRect().top) <= innerHeight;
       for (const el of fieldsIn(scopeOf(at))) {
-        const kind = kindOf(el);
-        // The field picked from always (the user clicked it); the others only if they are in sight.
-        if (!kind || isCard(kind) !== !!card || (el !== at && !(card ? inSight(el) : seen(el) && near(el)))) continue;
+        const k = kindOf(el);
+        if (el === at || !k || isCard(k) !== !!card || !(card ? inSight(el) : seen(el) && near(el))) continue;
         // Only empty fields, besides the one picked from; a drop-down only while it is still on its first choice.
-        if (el !== at && (isSelect(el) ? el.selectedIndex > 0 && el.value : el.value)) continue;
-        const value = valueFor(kind, values, el);
-        if (value && set(el, value)) filled++;
+        if (isSelect(el) ? el.selectedIndex > 0 && el.value : el.value) continue;
+        els.push(el);
       }
-      return { filled };
+    }
+    planned = { request, els, kinds: els.map((el) => kindOf(el)), key: keyOf(at) };
+    // Two points of each field in sight: its middle, and where its text starts,
+    // in the page's terms (scrolled), as Chromium's hit test takes them.
+    const points = [];
+    els.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const y = Math.floor(r.top + r.height / 2);
+      for (const x of [Math.floor(r.left + r.width / 2), Math.floor(r.left + Math.min(8, r.width / 4))]) {
+        if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) points.push({ i, x: x + Math.round(scrollX), y: y + Math.round(scrollY) });
+      }
+    });
+    return { ok: true, points, count: els.length };
+  }
+  // skip: the planned fields not to fill (found covered, or not checked).
+  // labelled: those whose only cover was their own label (to see through, or skip).
+  // values, text: what goes in, sent only now, once the fields are checked.
+  function fill({ skip = [], labelled = [], values = {}, text = null } = {}) {
+    const p = planned;
+    planned = null;
+    const at = p?.els[0];
+    if (!at || skip.includes(0) || !at.isConnected || (text != null) !== (p.request.text != null)) return { filled: 0 };
+    const { card } = p.request;
+    // The page has had its turn since plan(): every field is looked at again,
+    // and must still be the kind it was (the field picked from too).
+    const still = (el, i) => kindOf(el) === p.kinds[i];
+    if (!still(at, 0) || !(card ? inSight(at, { filters: false }) : seen(at, { filters: false }))) return { filled: 0 };
+    if (text != null && !(historyOk(at) && keyOf(at) === p.key)) return { filled: 0 };
+    filling = true;
+    try {
+      if (text != null) {
+        if (!set(at, text)) return { filled: 0, left: 0 };
+        autofilled.set(at, shownValue(at));
+        return { filled: 1, left: 0 };
+      }
+      let filled = 0;
+      let left = 0;
+      p.els.forEach((el, i) => {
+        const hidden = i > 0 && labelled.includes(i) && [...(el.labels || [])].some((l) => !seeThrough(l));
+        if (skip.includes(i) || hidden || !still(el, i) || (i > 0 && !(card ? inSight(el) : seen(el)))) { left++; return; }
+        const value = valueFor(p.kinds[i], values, el);
+        if (value && set(el, value)) { filled++; autofilled.set(el, shownValue(el)); }
+      });
+      return { filled, left };
     } finally {
-      at.focus();
+      if (at.isConnected) at.focus();
       filling = false;
     }
   }
@@ -436,5 +547,5 @@
     return '';
   }
 
-  globalThis.__louiAf = { install, opened, fill, close };
+  globalThis.__louiAf = { install, opened, plan, fill, close };
 })();

@@ -474,7 +474,7 @@ function start() {
     focusAddress: (w, text) => { if (w && !w.win.isDestroyed()) { w.win.webContents.focus(); w.win.webContents.send('focus-address', text); } },
   });
   passwords = createPasswords({ tabs, home: paths.home, send, changed: pushState, settings, saveSettings });
-  autofill = createAutofill({ tabs, home: paths.home, send, changed: pushState, lockToApp, settings, saveSettings });
+  autofill = createAutofill({ tabs, home: paths.home, send, changed: pushState, lockToApp, ses: userSes, settings, saveSettings });
   prompts = createPrompts({
     changed: () => {
       pushState();

@@ -63,24 +63,31 @@ const listOpen = async () => {
 };
 const listShut = async () => { await sleep(700); assert.equal((await shown()).open, false); };
 const value = (id) => js(`document.getElementById(${JSON.stringify(id)}).value`);
-const offer = () => until(async () => (await af()).offer, 'an offer to save');
-const noOffer = async () => { await sleep(1200); assert.equal((await af()).offer, null); };
+// (A note after a partial fill shows in the same strip: not an offer.)
+const offered = async () => { const o = (await af()).offer; return o?.kind === 'note' ? null : o; };
+const offer = () => until(offered, 'an offer to save');
+const noOffer = async () => { await sleep(1200); assert.equal(await offered(), null); };
 const answer = async (choice) => {
   const o = await offer();
   await b.ui('autofill', { do: 'answer', id: o.id, choice });
-  await until(async () => !(await af()).offer, 'the offer to go');
+  await until(async () => !(await offered()), 'the offer to go');
   return o;
 };
 const store = () => b.ui('autofill:list');
 const secrets = ['Ana Silva', '12 Vine Street', 'ana@example.org', '4111111111111111', '555-0100', 'Louisa', '737'];
 
-const fillAddress = (extra = '') => jsByUser(`(() => {
-  const set = (id, v) => { document.getElementById(id).value = v; };
-  set('name', 'Ana Silva'); set('email', 'ana@example.org'); set('line1', '12 Vine Street'); set('line2', 'Apt 3');
-  set('city', 'Springfield'); set('state', 'MA'); set('zip', '01101'); set('tel', '555-0100');
-  ${extra}
-  document.getElementById('form').requestSubmit();
-})()`);
+// The user types into a field: clicks into it, types. Only what the user typed (or chose, or had
+// Loui fill in) is offered for saving: values a page put in fields never are.
+async function typeInto(id, text) { await press(id); await type(text); }
+const send = () => jsByUser(`document.getElementById('form').requestSubmit()`);
+async function fillAddress({ street = '12 Vine Street' } = {}) {
+  for (const [id, v] of [['name', 'Ana Silva'], ['email', 'ana@example.org'], ['line1', street], ['line2', 'Apt 3'], ['city', 'Springfield']]) await typeInto(id, v);
+  await key('Tab'); // into the State drop-down,
+  await key('M'); // and Massachusetts chosen from the keyboard
+  for (const [id, v] of [['zip', '01101'], ['tel', '555-0100']]) await typeInto(id, v);
+  await key('Escape'); // the list, if one opened
+  await send();
+}
 
 test('sending a form with an address offers to save it; Save keeps it encrypted; what was typed is remembered', async () => {
   await visit(`${b.base}/address.html`, 'Shipping');
@@ -99,7 +106,10 @@ test('sending a form with an address offers to save it; Save keeps it encrypted;
     { ...s.addresses[0], id: undefined },
     { id: undefined, name: 'Ana Silva', organization: '', street: '12 Vine Street\nApt 3', city: 'Springfield', state: 'Massachusetts', postal: '01101', country: '', email: 'ana@example.org', tel: '555-0100' },
   );
-  assert.deepEqual(s.entries.map((e) => [e.key, e.value]), [['giftnote', 'Louisa']], 'form history has what was typed, and only that');
+  assert.deepEqual(s.entries.map((e) => [e.key, e.value]).sort(),
+    [['address1', '12 Vine Street'], ['address2', 'Apt 3'], ['city', 'Springfield'], ['email', 'ana@example.org'],
+      ['fullname', 'Ana Silva'], ['giftnote', 'Louisa'], ['phone', '555-0100'], ['zip', '01101']],
+    'form history has what was typed, and only that');
   const raw = fs.readFileSync(path.join(b.home, 'autofill.json'), 'utf8');
   assert.match(JSON.parse(raw).data, /^t1:/);
   for (const x of secrets) assert.ok(!raw.includes(x), x);
@@ -109,10 +119,17 @@ test('sending a form with an address offers to save it; Save keeps it encrypted;
   await fillAddress();
   await until(async () => (await onScreen()).title === 'Done', 'the next page');
   await noOffer();
+  // The next tests start from the gift note alone.
+  await b.ui('settings:act', { what: 'autofill:clear-history' });
+  await visit(`${b.base}/address.html`, 'Shipping');
+  await typeInto('note', 'Louisa');
+  await send();
+  await until(async () => (await onScreen()).title === 'Done', 'the next page');
 });
 
 test('clicking into a field shows the list under it; a click on a row fills the form, and nothing hidden', async () => {
   await visit(`${b.base}/address.html`, 'Shipping');
+  await js('scrollTo(0, 150)'); // the hit tests are in the scrolled page's terms
   await press('name');
   const s = await listOpen();
   assert.deepEqual(s.rows.map((r) => r.title), ['Ana Silva', 'Manage addresses and cards']);
@@ -130,20 +147,23 @@ test('clicking into a field shows the list under it; a click on a row fills the 
   await clickRow(0);
   await until(async () => (await value('city')) === 'Springfield', 'the form to fill');
   assert.deepEqual(
-    await js(`['name', 'email', 'line1', 'line2', 'city', 'state', 'zip', 'tel', 'note', 'hidden-email', 'offscreen-tel', 'covered-city', 'filtered-tel', 'far-zip', 'tiny-email', 'ghost-tel'].map((id) => document.getElementById(id).value)`),
-    ['Ana Silva', 'ana@example.org', '12 Vine Street', 'Apt 3', 'Springfield', 'MA', '01101', '555-0100', '', '', '', '', '', '', '', ''],
+    await js(`['name', 'email', 'line1', 'line2', 'city', 'state', 'zip', 'tel', 'note', 'hidden-email', 'offscreen-tel', 'covered-city', 'filtered-tel', 'far-zip', 'tiny-email', 'ghost-tel', 'clickthrough-org', 'float-zip', 'solid-label-tel'].map((id) => document.getElementById(id).value)`),
+    ['Ana Silva', 'ana@example.org', '12 Vine Street', 'Apt 3', 'Springfield', 'MA', '01101', '555-0100', '', '', '', '', '', '', '', '', '', '01101', ''],
     'nothing goes into a field that is hidden, off the page, covered, filtered away, far off or boxed in',
   );
   await listShut();
 });
 
-test('the keyboard picks a row: ↓ then Enter; a drop-down already chosen is kept', async () => {
+test('the keyboard picks a row: ↓ then Enter; a drop-down already chosen is kept; a screen reader is told', async () => {
   await visit(`${b.base}/address.html`, 'Shipping');
   await js(`document.getElementById('state').value = 'NY'`);
   await press('email');
   await listOpen();
+  const said = () => b.ui('chrome:eval', "document.getElementById('af-say').textContent");
+  await until(async () => (await said()) === '1 suggestion. Down arrow to choose.', 'the list said');
   await key('Down');
   await until(async () => (await shown()).rows[0]?.chosen, 'the first row to be chosen');
+  await until(async () => (await said()) === 'ana@example.org, Ana Silva, 12 Vine Street, Springfield. 1 of 2.', 'the row said');
   await key('Enter');
   await until(async () => (await value('zip')) === '01101', 'the form to fill');
   assert.equal(await value('email'), 'ana@example.org');
@@ -223,13 +243,34 @@ test('form history keeps nothing a page put in a field, nor a password shown as 
   await b.ui('settings:act', { what: 'autofill:clear-history' });
 });
 
+test('a checkout of scripts: a click on its button counts once the fields go, not before', async () => {
+  await visit(`${b.base}/spa.html`, 'Checkout');
+  const fillIn = async () => { for (const [id, v] of [['name', 'Cy Park'], ['line1', '3 Script Lane'], ['city', 'Austin'], ['zip', '73301']]) await typeInto(id, v); };
+  await fillIn();
+  await key('Escape');
+  await press('coupon'); // the fields stay: nothing was sent
+  await noOffer();
+  await press('cancel'); // the fields go, but Cancel sends nothing
+  await noOffer();
+  await visit(`${b.base}/spa.html`, 'Checkout');
+  await fillIn();
+  await key('Escape');
+  await press('place'); // sends by script, then the fields go
+  const o = await offer();
+  assert.equal(o.title, 'Cy Park, 3 Script Lane, Austin');
+  await answer('later');
+  // A page's own address, put in the fields by script, is never offered.
+  await visit(`${b.base}/spa.html`, 'Checkout');
+  await js(`(() => { const set = (id, v) => { document.getElementById(id).value = v; };
+    set('name', 'Page Person'); set('line1', '9 Page Rd'); set('city', 'Planted'); set('zip', '00000'); })()`);
+  await press('place');
+  await noOffer();
+});
+
 test('a card is offered for saving, its security code never kept, and filled from the list', async () => {
   await visit(`${b.base}/card.html`, 'Pay');
-  await jsByUser(`(() => {
-    const set = (id, v) => { document.getElementById(id).value = v; };
-    set('cc-name', 'Ana Silva'); set('cc-number', '4111 1111 1111 1111'); set('cc-exp', '04/29'); set('cc-csc', '737');
-    document.getElementById('form').requestSubmit();
-  })()`);
+  for (const [id, v] of [['cc-name', 'Ana Silva'], ['cc-number', '4111 1111 1111 1111'], ['cc-exp', '04/29'], ['cc-csc', '737']]) await typeInto(id, v);
+  await send();
   await until(async () => (await onScreen()).title === 'Done', 'the next page');
   const o = await offer();
   assert.equal(o.kind, 'card');
@@ -320,7 +361,7 @@ test("Claude sessions' tabs get no list, no offer and no fill, and no tool reach
   await s.call('navigate', { url: `${b.base}/card.html` });
   await s.call('evaluate', { code: "document.getElementById('plain-cc').value = '4111 1111 1111 1111'" });
   const outline = await until(async () => { const o = await s.text('snapshot'); return /f17|Card number/.test(o) && o; }, 'the form in the snapshot');
-  assert.ok(!outline.includes('4111') && outline.includes('••••'), outline);
+  assert.ok(!/4111.?1111/.test(outline) && outline.includes('••••'), outline); // (the fixture server's port may hold 4111)
   s.end();
   await until(async () => !(await b.state()).groups.some((g) => g.id === 'af-session'), 'the session to end');
 });
@@ -345,7 +386,7 @@ test('in a private window saved addresses fill, and nothing is saved or remember
   })()`);
   await until(async () => (await here()).title === 'Done', 'the next page');
   await sleep(1200);
-  assert.equal((await inPriv('state')).autofill.offer, null);
+  assert.notEqual((await inPriv('state')).autofill.offer?.kind === 'address', true, 'no offer to save');
   assert.equal(JSON.stringify(await store()), before);
   await b.ui('window:close', priv);
   await until(async () => (await b.ui('windows')).length === 1, 'the private window to close');
@@ -357,7 +398,7 @@ test('Settings: the offers and form history turn off, and form entries clear', a
   await visit(`${b.base}/address.html`, 'Shipping');
   await press('note');
   await type('not kept');
-  await fillAddress(`document.getElementById('line1').value = '5 Other Road';`);
+  await fillAddress({ street: '5 Other Road' });
   await until(async () => (await onScreen()).title === 'Done', 'the next page');
   await noOffer();
   assert.ok(!(await store()).entries.some((e) => e.value === 'not kept'));
