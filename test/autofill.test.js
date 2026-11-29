@@ -361,7 +361,7 @@ test("Claude sessions' tabs get no list, no offer and no fill, and no tool reach
   await s.call('navigate', { url: `${b.base}/card.html` });
   await s.call('evaluate', { code: "document.getElementById('plain-cc').value = '4111 1111 1111 1111'" });
   const outline = await until(async () => { const o = await s.text('snapshot'); return /f17|Card number/.test(o) && o; }, 'the form in the snapshot');
-  assert.ok(!outline.includes('4111') && outline.includes('••••'), outline);
+  assert.ok(!/4111.?1111/.test(outline) && outline.includes('••••'), outline); // (the fixture server's port may hold 4111)
   s.end();
   await until(async () => !(await b.state()).groups.some((g) => g.id === 'af-session'), 'the session to end');
 });

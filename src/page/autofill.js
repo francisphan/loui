@@ -46,7 +46,8 @@
   function byUser(e, el) {
     if (e.isComposing) return true;
     const s = struck;
-    if (!s || s.el !== el || performance.now() - s.at > 1000) return false;
+    // (The strike is used up by the next input, whenever it comes: a busy page may take a while.)
+    if (!s || s.el !== el || performance.now() - s.at > 5000) return false;
     struck = null; // one input per key, paste or drop
     if (s.type === 'keydown' && e.inputType === 'insertText' && (e.data || '').length > 1) return false;
     return true;
