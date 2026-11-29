@@ -104,7 +104,7 @@ test('the command palette opens it too', async () => {
 test('each section lists its settings', async () => {
   const sections = await js('window.sectionsForTest()');
   assert.deepEqual(sections.map((s) => s.title),
-    ['General', 'Start page', 'Tabs', 'Search', 'Privacy and security', 'Passwords', 'Claude', 'Reading', 'About']);
+    ['General', 'Start page', 'Tabs', 'Search', 'Privacy and security', 'Passwords', 'Autofill', 'Claude', 'Reading', 'About']);
   const of = (title) => sections.find((s) => s.title === title).settings;
   assert.deepEqual(of('General'), [
     'Appearance', 'Page zoom', 'Check spelling in', 'Spell checker', 'When Loui starts', 'Open Loui when I sign in', 'Default browser',
@@ -119,6 +119,7 @@ test('each section lists its settings', async () => {
   assert.deepEqual(of('Search'), ['Search engine', 'Search address']);
   assert.deepEqual(of('Privacy and security'), ['Sites with Shields off', 'Filter lists', 'Pop-ups', 'Site permissions', 'Sites that open in your other browser', 'Clear browsing data', 'Private windows']);
   assert.deepEqual(of('Passwords'), ['Offer to save passwords', 'Encryption', 'Sites whose passwords are never saved', 'Saved passwords', 'Import passwords']);
+  assert.deepEqual(of('Autofill'), ['Offer to save addresses', 'Offer to save cards', 'Remember what you type in forms', 'Encryption', 'Addresses and cards', 'Form entries']);
   assert.deepEqual(of('Claude'), [
     'Claude account', 'Model',
     'Let other Claude sessions use this browser', 'Relay address', 'Relay key', 'Connection', 'This browser\'s name on the relay', 'Let in without asking',
@@ -721,7 +722,7 @@ test('it works with only a private window open, and shows nothing of it', async 
   await b.ui('window:close', first);
   await until(async () => (await b.ui('windows')).length === 1, 'only the private window to be left');
   await open();
-  assert.equal((await js('window.sectionsForTest()')).length, 9);
+  assert.equal((await js('window.sectionsForTest()')).length, 10);
   await use('sleep-minutes', 15);
   await until(() => saved().sleepAfterMinutes === 15, 'a setting to change');
   assert.ok(!JSON.stringify(await win()).includes('?private'), 'nothing of the private window is in what it is sent');

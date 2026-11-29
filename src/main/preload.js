@@ -13,7 +13,7 @@ const SEND = new Set([
   'suggest:query', 'suggest:show', 'suggest:hide', 'suggest:pick', 'history:list', 'history:remove', 'history:clear',
   'shields:menu', 'shields:set',
   'print', 'print:save-pdf', 'search:set', 'brave:open', 'brave:add', 'brave:remove',
-  'bookmarks', 'passwords', 'reader:toggle',
+  'bookmarks', 'passwords', 'autofill', 'reader:toggle',
   'prompt:answer', 'prompt:next', 'consent:revoke',
   'activity',
   'pip:open',
@@ -27,7 +27,7 @@ const SEND = new Set([
 const LISTEN = new Set([
   'state', 'feed', 'chat', 'focus-address', 'toggle-panel', 'show-relay', 'focus-find', 'toggle-downloads',
   'show-permissions', 'suggestions', 'suggest', 'suggest:pick', 'history', 'history:changed', 'show-history',
-  'bookmarks', 'passwords',
+  'bookmarks', 'passwords', 'autofill',
   'activity', 'show-activity',
   'group:end',
   'tab:ask-close', 'update:ask', 'page-pressed', 'show-menu', 'show-louis', 'louis:closed',

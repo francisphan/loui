@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Shipping</title></head>
+<body>
+  <!-- A shipping form: some fields marked with autocomplete, some known only by their names. -->
+  <!-- Drawn with a shadow, as many forms are: still filled. -->
+  <form id="form" method="post" action="/done.html" style="filter: drop-shadow(0 1px 2px #0003)">
+    <label>Full name <input id="name" name="fullname" autocomplete="name"></label>
+    <label>Email <input id="email" name="email" type="email"></label>
+    <label>Street <input id="line1" name="address1"></label>
+    <label>Apartment <input id="line2" name="address2"></label>
+    <label>City <input id="city" name="city"></label>
+    <label>State
+      <select id="state" name="state">
+        <option value="">Choose</option><option value="CA">California</option><option value="MA">Massachusetts</option><option value="NY">New York</option>
+      </select>
+    </label>
+    <label>ZIP <input id="zip" name="zip"></label>
+    <label>Phone <input id="tel" name="phone" type="tel"></label>
+    <label>Gift note <input id="note" name="giftnote"></label>
+    <input id="hidden-email" name="email2" type="email" style="display:none">
+    <!-- Fields a page might hide to collect more than it shows: off the page, and under another element. -->
+    <input id="offscreen-tel" name="phone2" type="tel" style="position:absolute; left:-9999px">
+    <span style="position:relative; display:inline-block">
+      <input id="covered-city" name="town">
+      <span style="position:absolute; inset:0; background:white"></span>
+    </span>
+    <!-- Drawn through a filter that hides it, far down the page, and in a box too small to see into. -->
+    <input id="filtered-tel" name="mobile" type="tel" style="filter:opacity(0)">
+    <input id="far-zip" name="postcode" style="position:absolute; top:100000px">
+    <span style="display:inline-block; width:1px; height:1px; overflow:auto"><input id="tiny-email" name="email3" type="email"></span>
+    <input id="ghost-tel" name="phone3" type="tel" style="-webkit-text-fill-color: transparent; border: 0; background: none">
+    <button id="go" type="submit">Continue</button>
+  </form>
+</body>
+</html>

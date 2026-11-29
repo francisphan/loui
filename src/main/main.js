@@ -41,6 +41,7 @@ const { createErrorPage } = require('./errorpage');
 const { createGuardrails } = require('./guardrails');
 const { createCerts } = require('./certs');
 const { createPasswords, createCipher } = require('./passwords');
+const { createAutofill } = require('./autofill');
 const { createIdentity, HONEST } = require('./identity');
 const { createQuiet } = require('./quiet');
 const { createTaskManager } = require('./taskmanager');
@@ -122,7 +123,7 @@ let errorPage;
 let prompts, consent;
 let guardrails;
 let certs;
-let passwords;
+let passwords, autofill;
 let taskManager, defaultBrowser;
 let reader;
 let identity;
@@ -182,11 +183,12 @@ function pushState() {
 
 // The questions a window's chrome is showing, each named so that a new one
 // can be told from one already there: a session's (the helm), a guardrail's,
-// a site's permission, the offer to save a password, and the one before the
-// last private window closes.
+// a site's permission, the offer to save a password, an address or a card,
+// and the one before the last private window closes.
 const questions = (s) => [
   s.prompt && `prompt ${s.prompt.id}`, s.asking && 'handoff', s.guard && `guard ${s.guard.id}`,
   s.permission && `permission ${s.permission.id}`, s.passwords?.offer && `password ${s.passwords.offer.id}`,
+  s.autofill?.offer && `autofill ${s.autofill.offer.id}`,
   s.window.closing && 'closing',
 ].filter(Boolean);
 
@@ -235,6 +237,7 @@ const currentState = (w = tabs.window()) => {
     tabStrip: tabStrip(),
     ...guardrails.state(),
     ...passwords.state(),
+    ...autofill.state(),
     ...reader.state(),
     ...certs.state(),
     ...voice.state(w),
@@ -471,6 +474,7 @@ function start() {
     focusAddress: (w, text) => { if (w && !w.win.isDestroyed()) { w.win.webContents.focus(); w.win.webContents.send('focus-address', text); } },
   });
   passwords = createPasswords({ tabs, home: paths.home, send, changed: pushState, settings, saveSettings });
+  autofill = createAutofill({ tabs, home: paths.home, send, changed: pushState, lockToApp, settings, saveSettings });
   prompts = createPrompts({
     changed: () => {
       pushState();
@@ -554,6 +558,7 @@ function start() {
         wc: w.win.webContents,
       })),
       { label: 'Address suggestions', wc: suggest.webContents },
+      { label: 'Autofill list', wc: autofill.webContents },
       { label: 'Command palette', wc: palette.webContents },
       { label: 'Notes over the page', wc: hints.webContents },
       { label: 'Settings', wc: settingsWindow?.webContents() },
@@ -582,7 +587,7 @@ function start() {
     settings, save: saveSettings, tabs, home: paths.home, lockToApp, setTheme, setTabStrip, tabStrip,
     pageZoom, setPageZoom, spelling, setSpelling,
     refreshMenu: () => Menu.setApplicationMenu(appMenu()),
-    search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, link, consent,
+    search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, autofill, link, consent,
     guardrails, activity, reader, updater, defaultBrowser, startPage, chat, voice, history, ses: userSes,
   });
 
@@ -746,6 +751,7 @@ const handlers = {
   'guard:forget': (which) => guardrails.forget(which),
   'guard:untrust': (id) => guardrails.untrust(id),
   passwords: (request) => passwords.handle(request),
+  autofill: (request) => autofill.handle(request),
   'reader:toggle': () => reader.toggle(),
   activity: (request) => activityRequest(request),
   voice: (request) => voice.handle(request),
@@ -912,6 +918,7 @@ async function testHook({ ui, arg }) {
   if (ui === 'panel') return actions.run(arg.tool, arg.args || {}, sessions.panel);
   if (bookmarks.probes[ui]) return bookmarks.probes[ui](arg);
   if (passwords.probes[ui]) return passwords.probes[ui](arg);
+  if (autofill.probes[ui]) return autofill.probes[ui](arg);
   if (taskManager.probes[ui]) return taskManager.probes[ui](arg);
   if (reader.probes[ui]) return reader.probes[ui](arg);
   if (startPage.probes[ui]) return startPage.probes[ui](arg);
@@ -1022,6 +1029,7 @@ function buttonMenu() {
     { label: 'Bookmarks', submenu: bookmarks.menuItems() },
     { label: 'Downloads', ...keys('CmdOrCtrl+J'), click: show('toggle-downloads') },
     ...passwords.fileMenu(),
+    ...autofill.fileMenu(),
     { type: 'separator' },
     {
       label: `Zoom: ${zoomed}%`, enabled: !!wc, // the level shows without opening it

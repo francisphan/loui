@@ -924,6 +924,54 @@ const SECTIONS = [
     ],
   },
   {
+    id: 'autofill', title: 'Autofill', groups: [
+      {
+        title: 'Saving', rows: [
+          toggle({
+            id: 'autofill-addresses', label: 'Offer to save addresses',
+            help: 'Asks above the page after you send a form with an address in it. When off, saved addresses can still be filled.',
+            get: (s) => s.autofill.addresses, set: (on) => ['autofill:set', { which: 'addresses', on }],
+          }),
+          toggle({
+            id: 'autofill-cards', label: 'Offer to save cards',
+            help: 'Asks above the page after you pay with a card on a secure page. The security code is never kept. When off, saved cards can still be filled.',
+            get: (s) => s.autofill.cards, set: (on) => ['autofill:set', { which: 'cards', on }],
+          }),
+          toggle({
+            id: 'autofill-history', label: 'Remember what you type in forms',
+            help: 'Suggests what you typed into the same kind of field before. Not passwords, card numbers, or fields a site asks browsers not to remember.',
+            get: (s) => s.autofill.history, set: (on) => ['autofill:set', { which: 'history', on }],
+          }),
+          info({
+            id: 'autofill-encryption', label: 'Encryption',
+            help: 'Addresses, cards and form entries are only ever saved encrypted, with the key this system keeps for your passwords.',
+            value: (s) => (s.autofill.available ? 'Available.' : `Not available, so nothing is saved. ${s.autofill.why}`),
+          }),
+        ],
+      },
+      {
+        title: 'Saved', rows: [
+          info({
+            id: 'autofill-open', label: 'Addresses and cards',
+            help: 'See, add, change and delete them in the Addresses and cards panel of the main window.',
+            value: (s) => `${s.autofill.saved.addresses === 1 ? '1 address' : `${s.autofill.saved.addresses} addresses`}, ` +
+              `${s.autofill.saved.cards === 1 ? '1 card' : `${s.autofill.saved.cards} cards`} saved.`,
+            buttons: [{ id: 'autofill-open', label: 'Open addresses and cards', act: ['autofill:open'] }],
+          }),
+          info({
+            id: 'autofill-entries', label: 'Form entries',
+            help: 'What you typed into forms, kept to suggest again.',
+            value: (s) => (s.autofill.saved.entries === 1 ? '1 entry remembered.' : `${s.autofill.saved.entries} entries remembered.`),
+            buttons: [{
+              id: 'autofill-clear', label: 'Clear form entries', act: ['autofill:clear-history'], done: 'Cleared',
+              ask: ['Clear them all?', (s) => s.autofill.saved.entries > 0], disabled: (s) => !s.autofill.saved.entries,
+            }],
+          }),
+        ],
+      },
+    ],
+  },
+  {
     id: 'claude', title: 'Claude', groups: [
       {
         title: 'The Claude panel', rows: [

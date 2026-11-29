@@ -155,7 +155,9 @@
       const t = el.getAttribute('type');
       if (t && t !== 'text' && role === 'textbox') s += ` type=${t}`;
       if (role === 'checkbox' || role === 'radio') s += el.checked ? ' (checked)' : '';
-      else if (el.value) s += ` value=${q(el.type === 'password' ? '••••' : clean(el.value, 80))}`; // never a password's characters
+      // Never a password's characters, nor a card's or a one-time code's (autofill may have put a saved
+      // card there), nor anything that is a card number, whatever its field is called.
+      else if (el.value) s += ` value=${q(el.type === 'password' || fieldKind(el) || cardLike(el.value) ? '••••' : clean(el.value, 80))}`;
     } else if (role === 'textbox') {
       const v = clean(el.innerText, 80);
       if (v && v !== nameOf(el)) s += ` value=${q(v)}`;
@@ -339,6 +341,18 @@
   // ── what an action would set off (for guardrails, src/main/guardrails.js) ─
   // Facts only; the main process decides what counts as consequential.
   // Kinds of field that make submitting a form consequential.
+  // A card number: 12 to 19 digits (spaces and dashes aside) that pass the Luhn check.
+  function cardLike(value) {
+    const d = String(value).replace(/[\s-]/g, '');
+    if (!/^\d{12,19}$/.test(d)) return false;
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) {
+      let n = Number(d[d.length - 1 - i]);
+      if (i % 2) { n *= 2; if (n > 9) n -= 9; }
+      sum += n;
+    }
+    return sum % 10 === 0;
+  }
   function fieldKind(f) {
     const ac = (f.getAttribute('autocomplete') || '').toLowerCase();
     const type = (f.getAttribute('type') || '').toLowerCase();
