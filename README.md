@@ -988,9 +988,14 @@ drop-down still on its first choice; a form entry fills the one field. *Manage a
 list, or *Addresses and cards* in the menu button's menu, opens the panel where they are added,
 changed and deleted.
 
-When you send a form with an address in it, or pay with a card (with its
-submit button or Enter), a strip above the page offers *Save address?* or
-*Save card?* (or *Update* when it changes one you saved). What you typed into
+When you send a form with an address in it, or pay with a card, a strip
+above the page offers *Save address?* or
+*Save card?* (or *Update* when it changes one you saved), with what you
+typed, chose or had filled in, never what a page put in the fields. A form
+counts as sent by its submit button or Enter, or, on a checkout whose button
+runs a script, when within five seconds the page goes on to another, or the
+fields go away after it sent something. *Apply coupon*, *Cancel* and the
+like send nothing. What you typed into
 the form's ordinary text fields yourself is remembered at once, as Chrome
 does. Never kept: passwords (also one shown as text), codes, a card's
 security code, card numbers outside card fields, fields a site marks
@@ -1027,16 +1032,27 @@ else by their name, id, placeholder and label.
   sight and the kind of field it was when the list opened. An address goes no further than a screenful from the field you
   picked from. A card only fills on a secure (https) page, and only fields in
   sight. Snapshots show a card field's value as `••••`, as they do a
-  password's, and so is any value that is a card number. What is still
-  possible: a page that lays a cover over a field that lets clicks through
-  (`pointer-events: none`) can't be told apart from a field in plain sight,
-  from inside the page, so it still gets filled, as it would in Chrome. A card's number never reaches the window chrome: the panel
+  password's, and so is any value that is a card number. A cover laid over
+  a field that lets clicks through (`pointer-events: none`) can't be seen
+  from inside the page, so before filling, Loui asks Chromium itself what is
+  at each field's middle and where its text starts, with and without such
+  covers (`DOM.getNodeForLocation` through the tab's debugger, attached only
+  for that); a field with one over it is left empty (a field's own floating
+  label doesn't count, if it can be seen through), and if that can't be asked, only the field you
+  picked from is filled. A note above the page says when fields were left
+  empty, and why. The details go to the page only after that check, and
+  every field must still be the kind it was. A card's number never reaches the window chrome: the panel
   and the list show its last four digits. Once filled, a value is the page's,
   readable by its scripts and by `evaluate`, as with passwords.
 - *Private windows* fill from what is saved and save nothing: no offer, no
   form entries.
-- *Screen readers:* the list is drawn in a view of its own, so moving
-  through it with ↓ and ↑ is not announced in the field.
+- *Screen readers:* the list is drawn in a view of its own, which the
+  field's reader knows nothing of, so a live region in Loui's window (not in
+  the page, which would let it read your addresses) says how many
+  suggestions there are when it opens (and again, after a pause, when typing
+  changes how many), each row as ↓ and ↑ reach it, and how many fields were
+  filled. Not yet tried with a real screen reader: NVDA may not read a live
+  region of a window part that doesn't have the keyboard.
 
 ## Reader view
 

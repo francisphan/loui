@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Checkout</title></head>
+<body>
+  <!-- A checkout of scripts: no form, and buttons that are not submit buttons. -->
+  <div id="shipping">
+    <label>Name <input id="name" name="name" autocomplete="name"></label>
+    <label>Street <input id="line1" name="address1"></label>
+    <label>City <input id="city" name="city"></label>
+    <label>ZIP <input id="zip" name="zip"></label>
+    <button id="coupon" type="button">Apply coupon</button>
+    <!-- Cancel takes the fields away and sends nothing; Place order sends by script, then the fields go. -->
+    <button id="cancel" type="button" onclick="document.getElementById('shipping').remove()">Cancel</button>
+    <button id="place" type="button" onclick="fetch('/done.html', { method: 'POST', body: 'order' }).then(() => { document.getElementById('shipping').remove(); document.title = 'Placed'; })">Place order</button>
+  </div>
+</body>
+</html>

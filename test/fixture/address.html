@@ -3,6 +3,8 @@
 <head><meta charset="utf-8"><title>Shipping</title></head>
 <body>
   <!-- A shipping form: some fields marked with autocomplete, some known only by their names. -->
+  <!-- Room above the form, so that scrolling it moves the fields (the hit tests are in the scrolled view's terms). -->
+  <div style="height:200px"></div>
   <!-- Drawn with a shadow, as many forms are: still filled. -->
   <form id="form" method="post" action="/done.html" style="filter: drop-shadow(0 1px 2px #0003)">
     <label>Full name <input id="name" name="fullname" autocomplete="name"></label>
@@ -30,6 +32,21 @@
     <input id="far-zip" name="postcode" style="position:absolute; top:100000px">
     <span style="display:inline-block; width:1px; height:1px; overflow:auto"><input id="tiny-email" name="email3" type="email"></span>
     <input id="ghost-tel" name="phone3" type="tel" style="-webkit-text-fill-color: transparent; border: 0; background: none">
+    <!-- Under a cover that lets clicks through to it: the page can't be asked about that, Chromium can. -->
+    <span style="position:relative; display:inline-block">
+      <input id="clickthrough-org" name="company">
+      <span style="position:absolute; inset:0; background:white; pointer-events:none"></span>
+    </span>
+    <!-- A floating label over its own field (as Bootstrap and Material draw them): filled. -->
+    <span style="position:relative; display:inline-block">
+      <input id="float-zip" name="postalcode" style="padding-top:14px">
+      <label for="float-zip" style="position:absolute; left:4px; top:2px; pointer-events:none">Postal code</label>
+    </span>
+    <!-- And one that is not see-through: a solid label laid over the whole field hides it. -->
+    <span style="position:relative; display:inline-block">
+      <input id="solid-label-tel" name="phone4" type="tel">
+      <label for="solid-label-tel" style="position:absolute; inset:0; background:white; pointer-events:none">Phone</label>
+    </span>
     <button id="go" type="submit">Continue</button>
   </form>
 </body>

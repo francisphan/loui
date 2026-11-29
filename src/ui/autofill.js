@@ -15,6 +15,13 @@
     if (!o) { offerId = null; return; }
     if (o.id === offerId) return;
     offerId = o.id;
+    // A note (a partial fill): its words and OK.
+    $('af-offer-save').hidden = o.kind === 'note';
+    $('af-offer-later').textContent = o.kind === 'note' ? 'OK' : 'Not now';
+    if (o.kind === 'note') {
+      $('af-offer-text').replaceChildren(o.title);
+      return;
+    }
     const what = o.kind === 'card' ? 'card' : 'address';
     $('af-offer-text').replaceChildren(`${o.update ? 'Update' : 'Save'} ${what}? `, el('strong', '', o.title));
     if (o.note) $('af-offer-text').append(el('span', 'who', o.note));
@@ -209,6 +216,10 @@
       if (draft) draft.number = ''; // not kept here a moment longer than needed
     } else if (m.type === 'panel') {
       show(true);
+    } else if (m.type === 'say') {
+      // Said again even when the words are the same (the same row chosen twice).
+      $('af-say').textContent = '';
+      requestAnimationFrame(() => { $('af-say').textContent = m.text; });
     }
   });
 })();

@@ -2,6 +2,9 @@
    Addresses and cards panel (src/ui/autofill.js). The list under a field is
    its own page (autofill.html, autofill-list.css). */
 
+/* Read out, not seen: what the list over the page shows. */
+.af-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* ── the offer ───────────────────────────────────────────────────────────── */
 /* As the password strip (passwords.css). */
 #af-offer {

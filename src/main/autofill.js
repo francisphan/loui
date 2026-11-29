@@ -30,6 +30,7 @@ const path = require('path');
 const { WebContentsView, ipcMain } = require('electron');
 const { YOU } = require('./tabs');
 const { createCipher } = require('./passwords');
+const { requestRules } = require('./requests');
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, '../page/autofill.js'), 'utf8');
 const WORLD = 4832; // passwords 4831; tab-preload.js names it too
@@ -144,7 +145,8 @@ const cardNote = (c) => [c.name, c.month && c.year ? `Expires ${String(c.month).
 // settings, saveSettings: settings.json. "offerAddresses", "offerCards" and
 // "formHistory" (false: nothing typed is remembered or suggested).
 // lockToApp: main.js's, for the list's page.
-function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, saveSettings = () => {} }) {
+// ses: the user's session, whose requests tell a script's sending (private ones save nothing).
+function createAutofill({ tabs, home, send, changed, lockToApp, ses, settings = {}, saveSettings = () => {} }) {
   const file = path.join(home, 'autofill.json');
   const cipher = createCipher();
   let data = { next: 1, addresses: [], cards: [], entries: [] };
@@ -296,6 +298,7 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
       y = Math.round(f.y) - height - GAP + MARGIN; // above the field, when there is no room below
     }
     const bounds = { x, y, width, height };
+    const wasShown = shownNow && current?.tabId === tab.id;
     // New rows count as a move: a page must not swap card rows in under a pointer that waited over others.
     const rows = JSON.stringify(items.map(({ type, id, title }) => [type, id, title]));
     const moved = !shownNow || JSON.stringify(view.getBounds()) !== JSON.stringify(bounds) || current?.tabId !== tab.id || current?.rows !== rows;
@@ -305,6 +308,7 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     };
     moveTo(w.win);
     draw();
+    announce(tab, items, !wasShown);
     view.setBounds(bounds);
     shownNow = true;
     raise();
@@ -317,6 +321,9 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     if (shownNow) {
       shownNow = false;
       view.setVisible(false);
+      clearTimeout(saying);
+      const t = tab || (current && tabs.get(current.tabId));
+      if (t?.window) say(t, ''); // nothing left behind for a reader to find later
     }
     const t = tab || (current && tabs.get(current.tabId));
     if (t?.wc && !t.wc.isDestroyed()) inPage(t, 'opened(0)').catch(() => {});
@@ -339,6 +346,22 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     else raise();
   });
 
+  // For screen readers: the list is a view of its own, which the field's
+  // reader knows nothing of, so what it shows is said by a live region in
+  // the window chrome (src/ui/autofill.js), never in the page.
+  const say = (tab, text) => tabs.as(tab.window, () => send('autofill', { type: 'say', text }));
+  // A list: in full when it opens; afterwards, as typing narrows it, only how
+  // many, when that changes, once typing pauses. The Manage row is not counted.
+  let saidCount = -1, saying = 0;
+  function announce(tab, items, opening) {
+    const n = items.filter((i) => i.type !== 'manage').length;
+    const words = `${n === 1 ? '1 suggestion' : `${n} suggestions`}`;
+    clearTimeout(saying);
+    if (opening) { saidCount = n; return say(tab, `${words}. Down arrow to choose.`); }
+    if (n === saidCount) return;
+    saying = setTimeout(() => { saidCount = n; say(tab, `${words}.`); }, 400);
+  }
+
   // ── filling ─────────────────────────────────────────────────────────────
   async function pick(n) {
     const c = current;
@@ -348,19 +371,45 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     current = null;
     if (!item || !mine(tab) || !tabs.onScreen(tab) || originOf(tab.wc.getURL()) !== c.origin) return { filled: 0 };
     if (item.type === 'manage') { showPanel(tab.window); return { filled: 0 }; }
-    let request, used;
-    if (item.type === 'text') request = { origin: c.origin, text: item.value, key: c.key };
-    else if (item.type === 'address') {
+    // What the fields are to be (plan), and what goes in them (fill), which
+    // the page script is sent only once the fields have been checked.
+    let request, values, used;
+    if (item.type === 'text') {
+      request = { origin: c.origin, text: true, key: c.key };
+      values = { text: item.value };
+    } else if (item.type === 'address') {
       used = data.addresses.find((a) => a.id === item.id);
       if (!used) return { filled: 0 };
-      request = { origin: c.origin, kind: c.kind, values: Object.fromEntries(ADDRESS.map((k) => [k, used[k] || ''])) };
+      request = { origin: c.origin, kind: c.kind };
+      values = { values: Object.fromEntries(ADDRESS.map((k) => [k, used[k] || ''])) };
     } else if (item.type === 'card') {
       used = data.cards.find((x) => x.id === item.id);
       if (!used || !c.secure) return { filled: 0 };
-      request = { origin: c.origin, card: true, kind: c.kind, values: { number: used.number, name: used.name, month: used.month, year: used.year } };
+      request = { origin: c.origin, card: true, kind: c.kind };
+      values = { values: { number: used.number, name: used.name, month: used.month, year: used.year } };
     }
     tab.wc.focus();
-    const result = await inPage(tab, `fill(${JSON.stringify(request)})`).catch(() => ({ filled: 0 }));
+    const planned = await inPage(tab, `plan(${JSON.stringify(request)})`).catch(() => null);
+    if (!planned?.ok || !mine(tab)) return { filled: 0 };
+    // Fields with something over them that lets clicks through are left out.
+    // If that can't be asked, only the field picked from is filled.
+    const found = await covered(tab, planned.points);
+    const unchecked = found === null;
+    // The field picked from is the user's own click: a cover over it is not a reason to leave it empty.
+    const skip = unchecked ? Array.from({ length: planned.count - 1 }, (_, i) => i + 1) : found.skip.filter((i) => i !== 0);
+    const labelled = unchecked ? [] : found.labelled;
+    if (!mine(tab) || originOf(tab.wc.getURL()) !== c.origin) return { filled: 0 };
+    const result = await inPage(tab, `fill(${JSON.stringify({ skip, labelled, ...values })})`).catch(() => ({ filled: 0 }));
+    // Said, and for a partial fill shown a moment above the page: why fields were left empty.
+    const filled = result?.filled || 0, left = result?.left || 0;
+    if (filled) {
+      const what = filled === 1 ? 'Filled 1 field.' : `Filled ${filled} fields.`;
+      const why = !left ? '' : unchecked
+        ? ` ${left === 1 ? '1 other was' : `${left} others were`} left empty: Loui couldn't check that nothing on the page covers ${left === 1 ? 'it' : 'them'}.`
+        : ` ${left === 1 ? '1 was' : `${left} were`} left empty: something on the page covers ${left === 1 ? 'it' : 'them'}.`;
+      say(tab, what + why);
+      if (why) note(tab, what + why);
+    }
     if (result?.filled && !tab.private) {
       if (used) used.used = Date.now();
       else {
@@ -370,6 +419,48 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
       save();
     }
     return result || { filled: 0 };
+  }
+
+  // Which of the planned fields have something over them at their points
+  // ({ i, x, y }, in the page's CSS pixels, scrolled: DOM.getNodeForLocation
+  // takes the page's, not the view's) that a click would go through:
+  // Chromium's own hit test, asked once as a click sees the page and once
+  // ignoring pointer-events: none. A field is covered if the two differ.
+  // The debugger is attached only for this, as for a press into a frame
+  // (actions.js). null: it could not be asked.
+  async function covered(tab, points) {
+    if (!points.length) return { skip: [], labelled: [] };
+    const d = tab.wc.debugger;
+    let attached = false;
+    try {
+      if (!d.isAttached()) { d.attach('1.3'); attached = true; }
+    } catch { return null; }
+    try {
+      await d.sendCommand('DOM.getDocument', { depth: 0 });
+      const out = new Set(), labelled = new Set();
+      for (const { i, x, y } of points) {
+        const a = await d.sendCommand('DOM.getNodeForLocation', { x, y, includeUserAgentShadowDOM: false });
+        const b = await d.sendCommand('DOM.getNodeForLocation', { x, y, includeUserAgentShadowDOM: false, ignorePointerEventsNone: true });
+        if (a.backendNodeId === b.backendNodeId || out.has(i)) continue;
+        // A floating label (Bootstrap's, Material's) lies over its own field and lets clicks
+        // through to it: the label of the very field at that point is no cover.
+        const attrs = async (id) => {
+          const { node } = await d.sendCommand('DOM.describeNode', { backendNodeId: id });
+          const list = node.attributes || [];
+          const get = (name) => { const k = list.indexOf(name); return k >= 0 && k % 2 === 0 ? list[k + 1] : null; };
+          return { name: node.nodeName, id: get('id'), for: get('for') };
+        };
+        const [field, top] = [await attrs(a.backendNodeId), await attrs(b.backendNodeId)];
+        // (Whether one can see through it is for the page script to tell: fill()'s labelled.)
+        if (top.name === 'LABEL' && field.id && top.for === field.id) labelled.add(i);
+        else out.add(i);
+      }
+      return { skip: [...out], labelled: [...labelled].filter((i) => !out.has(i)) };
+    } catch {
+      return null;
+    } finally {
+      if (attached) try { d.detach(); } catch {}
+    }
   }
 
   // Shift+Delete on a row of form history forgets that entry (as in Chrome).
@@ -441,8 +532,9 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
 
   // Only a form the user sent themselves (their click or key, just now): a
   // page submitting forms by script cannot plant entries or offers.
-  function sentForm(tab, report) {
-    if (tab.private || !pressed(tab)) return; // a private window leaves nothing behind
+  // checked: pressed() was asked when the user clicked (a form that went away later, see 'maybe').
+  function sentForm(tab, report, checked = false) {
+    if (tab.private || !(checked || pressed(tab))) return; // a private window leaves nothing behind
     const fields = (Array.isArray(report.fields) ? report.fields : [])
       .filter((f) => f && typeof f.kind === 'string' && typeof f.value === 'string' && f.value.length <= MAX && f.kind !== 'cc-csc');
     if (Array.isArray(report.history)) remember(report.history.slice(0, 50));
@@ -451,6 +543,7 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
   }
 
   function answer({ id, choice } = {}) {
+    for (const [tabId, n] of notes) if (n.id === id) { clearTimeout(n.timer); notes.delete(tabId); changed(); return; }
     const o = offers.find((x) => x.id === id);
     if (!o) return;
     offers.splice(offers.indexOf(o), 1);
@@ -511,6 +604,7 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
         if (current?.tabId !== tab.id || !shownNow || !Number.isInteger(n)) return;
         current.chosen = n;
         draw();
+        { const it = current.items[n]; if (it) say(tab, `${it.title}${it.note ? `, ${it.note}` : ''}. ${n + 1} of ${current.items.length}.`); }
         return;
       case 'pick':
         if (current?.tabId === tab.id && shownNow && Number.isInteger(n) && pressed(tab)) pick(n);
@@ -522,9 +616,44 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
         }
         return;
       case 'sent':
+        maybes.delete(tab.id);
         sentForm(tab, report);
+        return;
+      // A click on a button that is not a submit button: kept a few seconds,
+      // and counted as sent if the fields go away ('gone') or the page moves on.
+      case 'maybe':
+        if (pressed(tab) && !tab.private) maybes.set(tab.id, { report, at: Date.now(), wcId: tab.wc.id, posted: false });
+        return;
+      case 'gone':
+        settle(tab, false);
+        return;
+      case 'cancel': // Cancel, ×, Back… pressed: whatever was pending is not being sent
+        maybes.delete(tab.id);
     }
   }
+  // Counted as sent if, within five seconds of the click, the page loads
+  // another, or its fields go away after it sent something (a request other
+  // than a GET from the tab, as Chrome asks): so Cancel, a "Show more" or a
+  // tab of the page sends nothing, nor does a page of scripts that only
+  // changes its address.
+  const MAYBE_MS = 5000;
+  const maybes = new Map(); // tab id -> { report, at, wcId, posted }
+  // The request can reach here before the click's report does (they come by
+  // different ways), so the time of each tab's last one is kept too.
+  const posted = new Map(); // webContents id -> when it last sent something
+  function settle(tab, navigated) {
+    const m = maybes.get(tab.id);
+    if (!m || (!navigated && !m.posted && !((posted.get(m.wcId) || 0) >= m.at - 1000))) return;
+    maybes.delete(tab.id);
+    if (Date.now() - m.at <= MAYBE_MS && mine(tab)) sentForm(tab, m.report, true);
+  }
+  if (ses) requestRules(ses).add((d) => {
+    if (!/^(GET|HEAD|OPTIONS)$/i.test(d.method || 'GET') && d.webContentsId) {
+      posted.set(d.webContentsId, Date.now());
+      for (const m of maybes.values()) if (m.wcId === d.webContentsId && Date.now() - m.at <= MAYBE_MS) m.posted = true;
+    }
+    return null;
+  });
 
   tabs.on('created', (tab) => {
     const wc = tab.wc;
@@ -532,6 +661,9 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     wc.on('did-start-navigation', (_e, _url, inPlace, isMainFrame) => {
       if (isMainFrame && !inPlace && current?.tabId === tab.id) hide(tab);
     });
+    // The page moved on by itself after a click (a link, a script, a form):
+    // not the user going elsewhere from the address bar, which this event never reports.
+    wc.on('will-navigate', () => settle(tab, true));
   });
   ipcMain.on('autofill:report', (e, message) => {
     const tab = tabs.list.find((t) => t.wc === e.sender);
@@ -544,6 +676,8 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
     pick(n);
   });
   tabs.on('closing', (tab) => {
+    maybes.delete(tab.id);
+    if (tab.wc) posted.delete(tab.wc.id);
     if (current?.tabId === tab.id) { hide(); current = null; }
     const had = offers.length;
     for (let i = offers.length - 1; i >= 0; i--) if (offers[i].tabId === tab.id) offers.splice(i, 1);
@@ -594,8 +728,19 @@ function createAutofill({ tabs, home, send, changed, lockToApp, settings = {}, s
   }
 
   // For the window chrome: the offer for the tab on screen.
+  // A word above the page for a few seconds, for the tab on screen (a partial fill).
+  const notes = new Map(); // tab id -> { id, text, timer }
+  function note(tab, text) {
+    clearTimeout(notes.get(tab.id)?.timer);
+    const n = { id: ++seq, text, timer: setTimeout(() => { if (notes.get(tab.id) === n) { notes.delete(tab.id); changed(); } }, 8000) };
+    notes.set(tab.id, n);
+    changed();
+  }
+
   function state() {
     const o = offers.find((x) => x.tabId === tabs.activeId);
+    const n = notes.get(tabs.activeId);
+    if (!o && n) return { autofill: { available: ready(), offer: { id: n.id, kind: 'note', title: n.text } } };
     let offer = null;
     if (o?.kind === 'card') offer = { id: o.id, kind: 'card', update: !!o.update, title: cardTitle(o.value), note: cardNote(o.value) };
     else if (o) offer = { id: o.id, kind: 'address', update: !!o.update, title: summary(o.value) || o.value.street.split('\n')[0] };
