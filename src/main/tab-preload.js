@@ -1,16 +1,22 @@
-// Preload of every tab. A web page gets nothing from it: the one function it
-// gives out exists only in the isolated world that Loui's password script
-// runs in (src/page/passwords.js), which the page's own JavaScript cannot
-// reach. That script reports a sign-in through it, to the main process and
-// nowhere else. The main process decides whose reports count (passwords.js).
+// Preload of every tab. A web page gets nothing from it: the two functions it
+// gives out exist only in the isolated worlds that Loui's password and
+// autofill scripts run in (src/page/passwords.js, src/page/autofill.js),
+// which the page's own JavaScript cannot reach. Those scripts report through
+// them, to the main process and nowhere else. The main process decides whose
+// reports count (passwords.js, autofill.js).
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 const WORLD = 4831; // as in src/main/passwords.js (a sandboxed preload cannot require it)
+const AUTOFILL_WORLD = 4832; // as in src/main/autofill.js
 
 // (The tab's own page only: this runs in every frame, for what follows.)
 if (process.isMainFrame) {
   contextBridge.exposeInIsolatedWorld(WORLD, '__louiReport', (text) => {
     ipcRenderer.send('passwords:report', String(text).slice(0, 4096));
+  });
+  // Autofill's page script (src/page/autofill.js), in a world of its own.
+  contextBridge.exposeInIsolatedWorld(AUTOFILL_WORLD, '__louiAutofill', (text) => {
+    ipcRenderer.send('autofill:report', String(text).slice(0, 16384));
   });
 }
 

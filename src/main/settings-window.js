@@ -13,7 +13,7 @@
 // the window is sent what it shows if that differs from what it has.
 //
 // Only this window's page may ask for anything here: every request checks its
-// sender. No secret goes to the page: the relay key and passwords are not in
+// sender. No secret goes to the page: the relay key, passwords, addresses and cards are not in
 // state(), and the key travels one way, from the page to link.js.
 const path = require('path');
 const { BrowserWindow, ipcMain, app, clipboard, nativeTheme, screen, shell } = require('electron');
@@ -21,7 +21,7 @@ const { YOU } = require('./tabs');
 const loginItem = require('./login-item');
 
 const RELEASES = 'https://github.com/francisphan/loui/releases';
-const SECTIONS = ['general', 'start', 'tabs', 'search', 'privacy', 'passwords', 'claude', 'reading', 'about'];
+const SECTIONS = ['general', 'start', 'tabs', 'search', 'privacy', 'passwords', 'autofill', 'claude', 'reading', 'about'];
 
 // A site as the user types it ("Example.com/page", "https://example.com:8080") -> its host.
 function hostOf(input) {
@@ -43,7 +43,7 @@ function hostOf(input) {
 function createSettingsWindow({
   settings, save, tabs, home, lockToApp, setTheme, setTabStrip, tabStrip, refreshMenu,
   pageZoom, setPageZoom, spelling, setSpelling,
-  search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, link, consent,
+  search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, autofill, link, consent,
   guardrails, activity, reader, updater, defaultBrowser, startPage, chat, voice, history, ses,
 }) {
   let win = null;
@@ -90,6 +90,7 @@ function createSettingsWindow({
         cleared,
       },
       passwords: passwords.prefs(),
+      autofill: autofill.prefs(),
       claude: {
         account: chat.account(), // in memory only: nothing of the account is kept
         model: chat.models.includes(settings.panelModel) ? settings.panelModel : '',
@@ -185,6 +186,15 @@ function createSettingsWindow({
       toMain(w);
     },
     'passwords:import': () => passwords.chooseImport(win),
+    'autofill:set': ({ which, on } = {}) => autofill.set(String(which), !!on),
+    'autofill:clear-history': () => autofill.clearHistory(),
+    // Addresses and cards are seen and changed in the main window's panel.
+    'autofill:open': () => {
+      const w = tabs.normalWindow() || tabs.window();
+      if (!w) return;
+      autofill.showPanel(w);
+      toMain(w);
+    },
     // key: only ever a new one; an empty key keeps the one saved, unless the
     // address now names another relay (link.js).
     relay: ({ url, key, on } = {}) => link.configure({

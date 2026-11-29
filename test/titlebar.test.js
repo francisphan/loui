@@ -270,7 +270,7 @@ test('the menu button has a short menu of its own, one level deep', async () => 
   const menu = await b.ui('menu:button');
   assert.deepEqual(menu.map((i) => (Array.isArray(i) ? `${i[0]} ▸` : i)), [
     'New tab', 'New window', 'New private window', '-',
-    'History ▸', 'Bookmarks ▸', 'Downloads', 'Passwords', '-',
+    'History ▸', 'Bookmarks ▸', 'Downloads', 'Passwords', 'Addresses and cards', '-',
     'Zoom: 100% ▸', 'Find in page…', 'Print…', 'Full screen', '-',
     'Claude ▸', 'More tools ▸', 'Task manager', '-',
     'Settings', 'Check for updates', menu.at(-3), '-', 'Quit']);

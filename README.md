@@ -227,7 +227,8 @@ each Loui install and in Claude.
   for the window (a session's, a guardrail's, a site's permission) ends it.
 - **The menu button** at the end of the toolbar has a short menu: new tab and
   windows, History (the tab closed last and the last few pages; with neither,
-  it opens the panel), Bookmarks, Downloads, Passwords, Zoom (one row that
+  it opens the panel), Bookmarks, Downloads, Passwords, Addresses and cards,
+  Zoom (one row that
   says the level), Find, Print, Full screen, Claude (with the connection to
   other Claude sessions), More tools (reader view, site permissions, device
   size, developer tools), Task manager, Settings, checking for updates, About,
@@ -973,6 +974,69 @@ field that can't be seen.
 - *Someone with your disk or a backup* gets ciphertext. *Programs running as
   you* can ask the system to decrypt, as they can for Chrome's and Brave's
   passwords; Loui does not defend against malware on your account.
+
+## Autofill
+
+Addresses, cards, and what you typed into forms before, as in Chrome. Click
+into a field, start typing in it, or press ↓ there, and a list opens under it
+(not when you Tab into a field, and never when a page focuses one): saved
+addresses for an address field, saved cards for a card field, and otherwise
+what you typed into a field of the same name before. Pick a row with the
+mouse, or ↓ and Enter (Esc closes, Shift+Delete forgets a form entry). An
+address or a card fills every empty field of its kind in the form, and a
+drop-down still on its first choice; a form entry fills the one field. *Manage addresses and cards* at the foot of the
+list, or *Addresses and cards* in the menu button's menu, opens the panel where they are added,
+changed and deleted.
+
+When you send a form with an address in it, or pay with a card (with its
+submit button or Enter), a strip above the page offers *Save address?* or
+*Save card?* (or *Update* when it changes one you saved). What you typed into
+the form's ordinary text fields yourself is remembered at once, as Chrome
+does. Never kept: passwords (also one shown as text), codes, a card's
+security code, card numbers outside card fields, fields a site marks
+`autocomplete="off"`, what a page put in a field (also by typing into it with
+a script), and forms a page sends by script. Settings › Autofill turns each kind of saving off and
+clears the form entries. Chrome and Brave can't export addresses or cards, so
+there is nothing to import.
+
+They are kept in `autofill.json` in the profile, encrypted whole with the
+same system protection as passwords; without it (Linux without a keyring)
+autofill is off and nothing is written. A file that can't be decrypted (the
+keyring still locked, or a file from another computer or account) is left as
+it is: nothing is filled from it or written over it, and the panel says why.
+Fields are recognised by their `autocomplete` attribute, or
+else by their name, id, placeholder and label.
+
+**What this protects against, and what not:** the same as passwords.
+
+- *Claude sessions* have no tool that reads, lists, fills or saves any of it,
+  and their tabs get no list, no offer and no fill. The list is a view of
+  Loui's own over the page, which no page and no tool can reach, and a press
+  on it in the first half second after it appears or moves is not taken (so
+  a page can't slide it under a click meant for the page). Picking with
+  the keyboard counts only for your own keys (input in the last second that
+  Loui did not send) and not while the Claude panel works in the tab or for
+  ten seconds after; the list opens only on your own click or key, never when
+  a page focuses a field by script.
+- *Pages:* only the page itself is filled, never a frame, and never a field
+  that can't be seen: hidden, off the page, cut off by a box around it or in
+  one too small to see into, nearly transparent (also through a filter),
+  masked, with text in a see-through colour or too small to read, covered by
+  something else, disabled or read-only. The field you picked from is filled
+  in a form drawn with a shadow or a blur too, but only while it is still in
+  sight and the kind of field it was when the list opened. An address goes no further than a screenful from the field you
+  picked from. A card only fills on a secure (https) page, and only fields in
+  sight. Snapshots show a card field's value as `••••`, as they do a
+  password's, and so is any value that is a card number. What is still
+  possible: a page that lays a cover over a field that lets clicks through
+  (`pointer-events: none`) can't be told apart from a field in plain sight,
+  from inside the page, so it still gets filled, as it would in Chrome. A card's number never reaches the window chrome: the panel
+  and the list show its last four digits. Once filled, a value is the page's,
+  readable by its scripts and by `evaluate`, as with passwords.
+- *Private windows* fill from what is saved and save nothing: no offer, no
+  form entries.
+- *Screen readers:* the list is drawn in a view of its own, so moving
+  through it with ↓ and ↑ is not announced in the field.
 
 ## Reader view
 
