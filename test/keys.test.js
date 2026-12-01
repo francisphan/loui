@@ -375,6 +375,25 @@ test("a page's menu covers images, links, selections and text fields, and a sess
   assert.equal((await mine()).length, 1);
 });
 
+test('a link opened from the page\'s menu goes to the right of its tab, in the order opened', async () => {
+  const [y] = await mine();
+  await b.ui('tab:new', b.base + '/done.html?right-of');
+  const z = await until(async () => (await mine()).find((t) => t.url === b.base + '/done.html?right-of'), 'a tab to its right');
+  await b.ui('tab:select', y.id);
+  await until(async () => (await onScreen()).id === y.id, 'the first tab on screen again');
+  const items = (p, click) => b.ui('page:menu-items', { id: y.id, p, click });
+  const one = b.base + '/second.html?one';
+  const two = b.base + '/second.html?two';
+  await items({ linkURL: one }, 'Open link in new tab');
+  await items({ linkURL: two }, 'Open link in new tab');
+  const order = await until(async () => { const l = (await mine()).map((t) => t.url); return l.includes(two) && l; }, 'both links to open');
+  const at = (url) => order.indexOf(url);
+  assert.deepEqual([at(one), at(two), at(z.url)], [at(y.url) + 1, at(y.url) + 2, at(y.url) + 3], String(order));
+  assert.equal((await onScreen()).id, y.id, 'they open in the background');
+  for (const t of await mine()) if ([one, two, z.url].includes(t.url)) await b.ui('tab:close', t.id);
+  await until(async () => (await mine()).length === 1, 'the extra tabs to close');
+});
+
 test('"New conversation" asks first once there is a conversation to lose', async () => {
   const label = () => chrome("document.getElementById('new-chat').textContent");
   const said = () => chrome("document.querySelectorAll('#feed .said').length");
