@@ -25,9 +25,17 @@ function dismissSuggestions() {
   fresh = false;
   loui.send('suggest:hide');
 }
-// A row chosen with Enter or a click: an open tab is switched to, anything else opened here.
+// A row chosen with Enter or a click: an open tab is switched to, a sum's
+// answer copied (and left in the bar, selected), anything else opened here.
 function openSuggestion(row) {
   dismissSuggestions();
+  if (row.answer) {
+    loui.send('calc:copy', row.sum);
+    address.value = typed = row.answer;
+    address.focus();
+    address.select();
+    return;
+  }
   if (row.tab) {
     address.value = activeTab()?.url || '';
     loui.send('tab:reveal', row.tab);
@@ -48,14 +56,16 @@ address.addEventListener('input', (e) => {
 // The list follows the address bar when the window is resized.
 new ResizeObserver(() => { if (offered.length) drawSuggestions(); }).observe(address);
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
-loui.on('suggestions', ({ text, items, enter, complete }) => {
+loui.on('suggestions', ({ text, items, enter, complete, answer }) => {
   // The user has typed on, or left.
   if (text !== typed || address.value !== typed || document.activeElement !== address) return;
   const fill = !erasing && complete && address.selectionStart === typed.length ? complete : null;
   const first = fill ? { url: fill.url, title: fill.title, note: fill.title ? `Go to ${shortUrl(fill.url)}` : 'Go to address', fill: fill.text, source: 'enter' }
     : enter.search ? { url: enter.url, title: `Search ${enter.search} for “${typed.trim()}”`, note: '', source: 'enter' }
       : { url: enter.url, title: '', note: 'Go to address', source: 'enter' };
-  offered = [first, ...items.filter((s) => s.tab || s.url !== first.url)];
+  // A sum's answer comes right under it; choosing it copies the answer.
+  const calc = answer ? [{ url: '', title: `= ${answer}`, note: 'Copy the answer', source: 'calc', answer, sum: typed.trim() }] : [];
+  offered = [first, ...calc, ...items.filter((s) => s.tab || s.url !== first.url)];
   chosen = 0;
   fresh = true;
   if (fill) {
@@ -74,7 +84,7 @@ $('address-form').addEventListener('keydown', (e) => {
     chosen = (chosen + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
     const row = offered[chosen];
     // Back on the first row the bar shows what was typed again, completed as it was.
-    address.value = chosen ? row.url : row.fill || typed;
+    address.value = chosen ? row.answer ?? row.url : row.fill || typed;
     if (!chosen && row.fill) address.setSelectionRange(typed.length, row.fill.length);
     drawSuggestions();
   } else if (e.key === 'Escape') {
@@ -101,7 +111,7 @@ $('address-form').addEventListener('keydown', (e) => {
 address.addEventListener('blur', () => setTimeout(() => {
   if (!document.hasFocus() || document.activeElement !== address) dismissSuggestions();
 }, 150));
-loui.on('suggest:pick', (picked) => openSuggestion(typeof picked === 'string' ? { url: picked } : { url: picked.url, tab: picked.tab }));
+loui.on('suggest:pick', (picked) => openSuggestion(typeof picked === 'string' ? { url: picked } : { url: picked.url, tab: picked.tab, answer: picked.answer, sum: picked.sum }));
 
 // ── history panel ───────────────────────────────────────────────────────────
 // Takes the Claude panel's place while open.
