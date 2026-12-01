@@ -4,7 +4,8 @@
 // History is the first; bookmarks can be added as another with add(). The
 // best of all sources are shown, each address once.
 // Above them, the first row says what Enter will do (open an address, or
-// search), and the user's own open tabs that match are offered to switch to.
+// search), a sum typed is answered (calc.js), and the user's own open tabs
+// that match are offered to switch to.
 //
 // The list itself: pages are native views laid over the window, in front of
 // the window chrome's own HTML, so a dropdown drawn by the chrome would be
@@ -16,6 +17,7 @@ const path = require('path');
 const { WebContentsView } = require('electron');
 const { toUrl, YOU } = require('./tabs');
 const { searchFor } = require('./search');
+const { calculate } = require('./calc');
 
 const SHOWN = 6;
 // Must match .suggestion's height and #suggestions' padding, border and margin in history.css.
@@ -81,7 +83,7 @@ function createSuggest({ win, tabs, send, sources = [], engine = () => '' }) {
     // What Enter does with the text as typed: open it as an address, or search for it.
     const url = toUrl(text);
     const enter = { url, search: url === searchFor(text.trim()) ? engine() || 'the web' : null };
-    send('suggestions', { text, items, enter, complete: completion(text, ranked) });
+    send('suggestions', { text, items, enter, complete: completion(text, ranked), answer: calculate(text) });
   }
 
   const view = new WebContentsView({

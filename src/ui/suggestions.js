@@ -25,7 +25,8 @@ loui.on('suggest', ({ items, chosen }) => {
     row.append(el('span', 'title', s.title || plain(s.url)), el('span', 'url', note));
     // On press, not on click: the press moves focus out of the address bar,
     // which closes the list before a click would arrive.
-    row.onmousedown = (e) => { if (e.button === 0) loui.send('suggest:pick', s.tab ? { url: s.url, tab: s.tab } : s.url); };
+    const picked = s.tab ? { url: s.url, tab: s.tab } : s.answer ? { url: '', answer: s.answer, sum: s.sum } : s.url;
+    row.onmousedown = (e) => { if (e.button === 0) loui.send('suggest:pick', picked); };
     return row;
   }));
 });

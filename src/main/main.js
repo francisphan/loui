@@ -13,7 +13,7 @@
 // private window an in-memory session; neither exists until the user opens one.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen, clipboard } = require('electron');
 const paths = require('../shared/paths');
 const { Tabs, PRESETS, toUrl, YOU, onStart } = require('./tabs');
 const { createSessions } = require('./sessions');
@@ -30,6 +30,7 @@ const { createDownloads } = require('./downloads');
 const { createPermissions } = require('./permissions');
 const { createHistory } = require('./history');
 const { createSuggest } = require('./suggest');
+const { calculate } = require('./calc');
 const { createHints } = require('./hints');
 const { createSleep } = require('./sleep');
 const { createShields } = require('./shields');
@@ -731,6 +732,8 @@ const handlers = {
   'suggest:show': (shown) => suggest.show(shown),
   'suggest:hide': () => suggest.hide(),
   'suggest:pick': (url) => send('suggest:pick', url), // a click in the list, handled like Enter
+  // The calculator's row: the sum is worked out again here, so only an answer reaches the clipboard.
+  'calc:copy': (text) => { const answer = calculate(text); if (answer) clipboard.writeText(answer); },
   'history:list': (query) => send('history', { query, items: history.list(query) }),
   'history:remove': (url) => history.remove(url),
   'history:clear': () => history.clear(),
@@ -914,6 +917,7 @@ async function testHook({ ui, arg }) {
   if (brave.probes[ui]) return brave.probes[ui](arg);
   if (print.probes[ui]) return print.probes[ui](arg);
   if (ui === 'to-url') return toUrl(arg);
+  if (ui === 'clipboard') return clipboard.readText();
   // A tool call from the Claude panel, which works in the user's own tabs.
   if (ui === 'panel') return actions.run(arg.tool, arg.args || {}, sessions.panel);
   if (bookmarks.probes[ui]) return bookmarks.probes[ui](arg);
