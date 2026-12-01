@@ -152,7 +152,7 @@ test('the tab strip is one Tab stop, and the arrow keys move along it', async ()
   await chrome("document.querySelector('#tabs .tab.active').focus()");
   await press('Left');
   const at = () => chrome("document.activeElement.classList.contains('tab') ? +document.activeElement.dataset.id : null");
-  assert.equal(await at(), second.id);
+  await until(async () => (await at()) === second.id, 'Left to land on the second tab');
   await press('Left');
   await until(async () => (await at()) === a.id, 'Left to land on the first tab'); // the key lands a moment later
   // The strip is redrawn with every change of state: the keyboard stays on the tab.
