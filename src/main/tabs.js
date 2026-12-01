@@ -274,7 +274,9 @@ class Tabs extends EventEmitter {
   // session's tabs open in its group's window.
   // adopt: a page of Chromium's own making to put in the tab (what a page
   // opened with window.open: see the window-open handler), not one made here.
-  create(url, { group = YOU, show, device, history, asleep = false, pinned = false, window, adopt = null, opener = null } = {}) {
+  // after: the tab it was opened from (a link from the page's menu); it goes
+  // to that tab's right, after any opened from it before, so they keep their order.
+  create(url, { group = YOU, show, device, history, asleep = false, pinned = false, window, adopt = null, opener = null, after = null } = {}) {
     const w = group === YOU ? (window || this.window()) : this.windowFor(group);
     // A new tab of the user's, given no address, opens with what Settings says
     // (startpage.js). A session's new tab is blank.
@@ -287,11 +289,16 @@ class Tabs extends EventEmitter {
       // in (a private tab lent to a session sits in a normal window).
       window: w, ses: opener ? opener.ses : w.ses, private: opener ? opener.private : w.private,
       openerId: opener?.id || null, // the tab whose page opened this one (a pop-up)
+      openedFrom: after?.id || null, // the tab whose menu opened this one
     };
     // A pop-up sits beside the tab that opened it.
     if (opener && this.list.includes(opener)) this.list.splice(this.list.indexOf(opener) + 1, 0, tab);
-    else this.list.push(tab);
-    this.tidy(); // a new tab goes at the end of its group
+    else if (after && this.list.includes(after)) {
+      let i = this.list.indexOf(after);
+      while (this.list[i + 1]?.openedFrom === after.id) i++;
+      this.list.splice(i + 1, 0, tab);
+    } else this.list.push(tab);
+    this.tidy(); // otherwise a new tab goes at the end of its group
     const g = this.group(group);
     const shown = this.get(w.activeId);
     const watching = shown?.group === group;
@@ -1152,7 +1159,7 @@ class Tabs extends EventEmitter {
     const rule = () => { if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' }); };
     // In the user's own tab what they open from here is theirs (byUser); in a session's it is not.
     const openTab = (url, show = false) => {
-      const opened = this.create(url, { group: tab.group, window: tab.window, show });
+      const opened = this.create(url, { group: tab.group, window: tab.window, show, after: tab });
       return mine ? this.byUser(opened) : opened;
     };
     const web = (url) => /^https?:/i.test(url || '');
