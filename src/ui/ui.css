@@ -668,12 +668,12 @@ body.panel-closed #panel { display: none; }
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -3px;
-  width: 7px;
+  left: 0; /* inside the panel: the page's view beside it takes the pointer */
+  width: 6px;
   z-index: 2;
   cursor: col-resize;
 }
-#panel-grip:is(:hover, :focus-visible, .dragging) { background: linear-gradient(to right, transparent 2px, var(--focus) 2px, var(--focus) 5px, transparent 5px); }
+#panel-grip:is(:hover, :focus-visible, .dragging) { background: linear-gradient(to right, var(--focus) 3px, transparent 3px); }
 #panel-grip:focus-visible { outline: none; }
 
 #panel-head { display: flex; align-items: baseline; justify-content: space-between; padding: 13px 12px 9px 16px; }
