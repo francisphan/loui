@@ -152,6 +152,48 @@ $('panel-toggle').onclick = () => togglePanel();
 $('panel-toggle').classList.add('on');
 loui.on('toggle-panel', (open) => togglePanel(open)); // open: true from "Ask Claude" in the command palette
 
+// The panel's left edge is a grip. Dragged, the panel follows the pointer
+// (the page beside it shrinks or grows as #stage does); let go, the width is
+// kept in the profile's settings, for every window. The arrow keys move it
+// too, and a double-click puts back the usual width. The page always keeps
+// some room, so a narrower window narrows the panel with it.
+const grip = $('panel-grip');
+let gripping = false;
+const PANEL_MIN = 280, PAGE_MIN = 360;
+const showPanelWidth = (width) => {
+  if (width == null) document.documentElement.style.removeProperty('--panel-w');
+  else document.documentElement.style.setProperty('--panel-w', `max(${PANEL_MIN}px, min(${width}px, 100vw - ${PAGE_MIN}px))`);
+};
+const panelWidthNow = () => $('panel').clientWidth; // as in --panel-w: without its border
+const fitPanel = (width) => Math.round(Math.max(PANEL_MIN, Math.min(width, innerWidth - PAGE_MIN)));
+grip.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  gripping = true;
+  grip.classList.add('dragging');
+});
+grip.addEventListener('pointermove', (e) => {
+  if (gripping) showPanelWidth(fitPanel(innerWidth - e.clientX));
+});
+const letGo = () => {
+  if (!gripping) return;
+  gripping = false;
+  grip.classList.remove('dragging');
+  loui.send('panel:width', panelWidthNow());
+};
+grip.addEventListener('pointerup', letGo);
+grip.addEventListener('lostpointercapture', letGo);
+grip.addEventListener('dblclick', () => { showPanelWidth(null); loui.send('panel:width', null); });
+grip.addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const width = fitPanel(panelWidthNow() + step);
+  showPanelWidth(width);
+  loui.send('panel:width', width);
+});
+
 // The page is a native view placed over #stage; tell the main process where
 // that is. Once straight away (measuring forces layout, so this needs no
 // repaint, which a covered or busy window may not get for a while), and again
@@ -1003,6 +1045,7 @@ loui.on('state', (next) => {
   const fresh = state.picks.length < next.picks.length;
   state = next;
   const tab = activeTab();
+  if (!gripping) showPanelWidth(state.panelWidth);
   drawTabs();
   drawHelm();
   drawChips();

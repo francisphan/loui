@@ -236,6 +236,7 @@ const currentState = (w = tabs.window()) => {
     ...brave.state(),
     ...bookmarks.state(),
     tabStrip: tabStrip(),
+    panelWidth: settings.panelWidth ?? null, // the Claude panel's width, once the user has dragged it
     ...guardrails.state(),
     ...passwords.state(),
     ...autofill.state(),
@@ -667,6 +668,13 @@ const handlers = {
   // The keyboard goes back to the page: a panel or strip closed, or Esc in the address bar.
   'page:focus': () => active()?.wc?.focus(),
   'panel:shown': (on) => { const w = tabs.window(); if (w) w.panelShown = !!on; syncMenu(); },
+  // The Claude panel's width, dragged by its left edge; null goes back to the usual width.
+  'panel:width': (width) => {
+    if (Number.isFinite(width)) settings.panelWidth = Math.round(Math.min(Math.max(width, 280), 2000));
+    else delete settings.panelWidth;
+    saveSettings();
+    pushState();
+  },
   'tab:nudge': (step) => active() && tabs.nudge(active().id, step), // Ctrl+Shift+PageUp/PageDown
   'tab:move': ({ id, group, index, pinned } = {}) => tabs.drop(id, group, index, { pinned }), // dragged in the tab strip
   'tab:pin': ({ id, on } = {}) => tabs.pin(id, on),
@@ -860,6 +868,12 @@ async function testHook({ ui, arg }) {
     const chrome = tabs.win.webContents;
     chrome.focus();
     for (const type of arg.char ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) chrome.sendInputEvent({ type, keyCode: arg.key, modifiers: arg.modifiers || [] });
+    return 'ok';
+  }
+  // Real mouse input in the window chrome: [{ type: 'mouseDown'|'mouseMove'|'mouseUp', x, y, clickCount? }].
+  if (ui === 'chrome:mouse') {
+    const chrome = tabs.win.webContents;
+    for (const m of arg) chrome.sendInputEvent({ button: 'left', clickCount: 1, ...m });
     return 'ok';
   }
   // What the system draws its window buttons with, over the top row.

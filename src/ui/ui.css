@@ -663,6 +663,18 @@ body.driving #navrow { box-shadow: inset 0 -2px 0 var(--claude); }
   background: var(--paper);
 }
 body.panel-closed #panel { display: none; }
+/* Its left edge is a grip: drag it to widen or narrow the panel (ui.js). */
+#panel-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  z-index: 2;
+  cursor: col-resize;
+}
+#panel-grip:is(:hover, :focus-visible, .dragging) { background: linear-gradient(to right, transparent 2px, var(--focus) 2px, var(--focus) 5px, transparent 5px); }
+#panel-grip:focus-visible { outline: none; }
 
 #panel-head { display: flex; align-items: baseline; justify-content: space-between; padding: 13px 12px 9px 16px; }
 #panel-tools { display: flex; gap: 2px; }
