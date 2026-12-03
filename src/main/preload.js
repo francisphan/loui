@@ -17,7 +17,7 @@ const SEND = new Set([
   'prompt:answer', 'prompt:next', 'consent:revoke',
   'activity',
   'pip:open',
-  'page:focus', 'panel:shown',
+  'page:focus', 'panel:shown', 'panel:width',
   'guard:answer', 'guard:show', 'guard:set', 'guard:site-add', 'guard:site-remove', 'guard:forget', 'guard:untrust',
   'tab:reveal', 'window:close-answer', 'device:reset',
   'tab:card',

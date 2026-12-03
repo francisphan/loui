@@ -357,6 +357,9 @@ body.vertical #bar { padding-left: var(--louis-in); }
    rests on it. There is no animation: each step would resize the page. */
 body.vertical { --side-w: 244px; }
 body.vertical.sidebar-collapsed:not(.sidebar-peek) { --side-w: 52px; }
+/* The room the Claude panel leaves the sidebar: collapsed, its narrow width even while it peeks out (ui.js). */
+body.vertical { --side-room: var(--side-w); }
+body.vertical.sidebar-collapsed { --side-room: 52px; }
 body.vertical #stage { margin-left: var(--side-w); }
 body.vertical #newtab { display: none; }
 #sidebar {
@@ -663,6 +666,18 @@ body.driving #navrow { box-shadow: inset 0 -2px 0 var(--claude); }
   background: var(--paper);
 }
 body.panel-closed #panel { display: none; }
+/* Its left edge is a grip: drag it to widen or narrow the panel (ui.js). */
+#panel-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0; /* inside the panel: the page's view beside it takes the pointer */
+  width: 6px;
+  z-index: 2;
+  cursor: col-resize;
+}
+#panel-grip:is(:hover, :focus-visible, .dragging) { background: linear-gradient(to right, var(--focus) 3px, transparent 3px); }
+#panel-grip:focus-visible { outline: none; }
 
 #panel-head { display: flex; align-items: baseline; justify-content: space-between; padding: 13px 12px 9px 16px; }
 #panel-tools { display: flex; gap: 2px; }

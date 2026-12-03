@@ -152,6 +152,68 @@ $('panel-toggle').onclick = () => togglePanel();
 $('panel-toggle').classList.add('on');
 loui.on('toggle-panel', (open) => togglePanel(open)); // open: true from "Ask Claude" in the command palette
 
+// The panel's left edge is a grip. Dragged, the panel follows the pointer
+// (the page beside it shrinks or grows as #stage does); let go, the width is
+// kept in the profile's settings, for every window. The arrow keys move it
+// too (saved when the key is let go), and a double-click puts back the usual
+// width. The page always keeps some room beside the tabs sidebar, so a
+// narrower window narrows the panel with it.
+const grip = $('panel-grip');
+let gripping = false; // a drag or a held arrow key: widths pushed from the main process wait till it ends
+let moved = false; // a press that never moved leaves the setting alone
+let grabbedAt = 0; // where on the grip it was pressed, so the edge does not jump to the pointer
+const PANEL_MIN = 280, PAGE_MIN = 360;
+const showPanelWidth = (width) => {
+  // On body, where --side-w (the vertical tabs sidebar) is set.
+  if (width == null) document.body.style.removeProperty('--panel-w');
+  else document.body.style.setProperty('--panel-w', `max(${PANEL_MIN}px, min(${width}px, 100vw - ${PAGE_MIN}px - var(--side-room, 0px)))`);
+  describeGrip();
+};
+// What a screen reader says of the grip: the width now, and the widest it can be.
+const describeGrip = () => {
+  if (panelWidthNow() > 0) grip.setAttribute('aria-valuenow', panelWidthNow());
+  grip.setAttribute('aria-valuemax', Math.max(PANEL_MIN, innerWidth - PAGE_MIN - sideWidth()));
+};
+const panelWidthNow = () => $('panel').clientWidth; // as in --panel-w: without its border; 0 while hidden
+const sideWidth = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--side-room')) || 0;
+const fitPanel = (width) => Math.round(Math.max(PANEL_MIN, Math.min(width, innerWidth - PAGE_MIN - sideWidth())));
+const keepWidth = () => { if (panelWidthNow() > 0) loui.send('panel:width', panelWidthNow()); };
+grip.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  gripping = true;
+  moved = false;
+  grabbedAt = innerWidth - e.clientX - panelWidthNow();
+  grip.classList.add('dragging');
+});
+const letGo = () => {
+  if (!gripping) return;
+  gripping = false;
+  grip.classList.remove('dragging');
+  if (moved) keepWidth();
+};
+grip.addEventListener('pointermove', (e) => {
+  if (!gripping) return;
+  if (!(e.buttons & 1)) return letGo(); // the button came up somewhere this window did not hear
+  moved = true;
+  showPanelWidth(fitPanel(innerWidth - e.clientX - grabbedAt));
+});
+grip.addEventListener('pointerup', letGo);
+grip.addEventListener('lostpointercapture', letGo);
+grip.addEventListener('dblclick', () => { showPanelWidth(null); loui.send('panel:width', null); });
+const KEY_STEPS = { ArrowLeft: 24, ArrowRight: -24, Home: Infinity, End: -Infinity };
+grip.addEventListener('keydown', (e) => {
+  const step = KEY_STEPS[e.key];
+  if (!step) return;
+  e.preventDefault();
+  gripping = moved = true;
+  showPanelWidth(fitPanel(panelWidthNow() + step));
+});
+grip.addEventListener('keyup', (e) => { if (KEY_STEPS[e.key]) letGo(); });
+grip.addEventListener('blur', letGo);
+grip.addEventListener('focus', describeGrip);
+
 // The page is a native view placed over #stage; tell the main process where
 // that is. Once straight away (measuring forces layout, so this needs no
 // repaint, which a covered or busy window may not get for a while), and again
@@ -1003,6 +1065,7 @@ loui.on('state', (next) => {
   const fresh = state.picks.length < next.picks.length;
   state = next;
   const tab = activeTab();
+  if (!gripping) showPanelWidth(state.panelWidth);
   drawTabs();
   drawHelm();
   drawChips();
