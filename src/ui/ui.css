@@ -357,6 +357,9 @@ body.vertical #bar { padding-left: var(--louis-in); }
    rests on it. There is no animation: each step would resize the page. */
 body.vertical { --side-w: 244px; }
 body.vertical.sidebar-collapsed:not(.sidebar-peek) { --side-w: 52px; }
+/* The room the Claude panel leaves the sidebar: collapsed, its narrow width even while it peeks out (ui.js). */
+body.vertical { --side-room: var(--side-w); }
+body.vertical.sidebar-collapsed { --side-room: 52px; }
 body.vertical #stage { margin-left: var(--side-w); }
 body.vertical #newtab { display: none; }
 #sidebar {

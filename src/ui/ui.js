@@ -166,11 +166,16 @@ const PANEL_MIN = 280, PAGE_MIN = 360;
 const showPanelWidth = (width) => {
   // On body, where --side-w (the vertical tabs sidebar) is set.
   if (width == null) document.body.style.removeProperty('--panel-w');
-  else document.body.style.setProperty('--panel-w', `max(${PANEL_MIN}px, min(${width}px, 100vw - ${PAGE_MIN}px - var(--side-w, 0px)))`);
-  grip.setAttribute('aria-valuenow', panelWidthNow());
+  else document.body.style.setProperty('--panel-w', `max(${PANEL_MIN}px, min(${width}px, 100vw - ${PAGE_MIN}px - var(--side-room, 0px)))`);
+  describeGrip();
+};
+// What a screen reader says of the grip: the width now, and the widest it can be.
+const describeGrip = () => {
+  if (panelWidthNow() > 0) grip.setAttribute('aria-valuenow', panelWidthNow());
+  grip.setAttribute('aria-valuemax', Math.max(PANEL_MIN, innerWidth - PAGE_MIN - sideWidth()));
 };
 const panelWidthNow = () => $('panel').clientWidth; // as in --panel-w: without its border; 0 while hidden
-const sideWidth = () => parseFloat(getComputedStyle($('stage')).marginLeft) || 0;
+const sideWidth = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--side-room')) || 0;
 const fitPanel = (width) => Math.round(Math.max(PANEL_MIN, Math.min(width, innerWidth - PAGE_MIN - sideWidth())));
 const keepWidth = () => { if (panelWidthNow() > 0) loui.send('panel:width', panelWidthNow()); };
 grip.addEventListener('pointerdown', (e) => {
@@ -207,6 +212,7 @@ grip.addEventListener('keydown', (e) => {
 });
 grip.addEventListener('keyup', (e) => { if (KEY_STEPS[e.key]) letGo(); });
 grip.addEventListener('blur', letGo);
+grip.addEventListener('focus', describeGrip);
 
 // The page is a native view placed over #stage; tell the main process where
 // that is. Once straight away (measuring forces layout, so this needs no
