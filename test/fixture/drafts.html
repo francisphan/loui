@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Drafts</title>
+<textarea id="controlled"></textarea>
+<div id="editor" contenteditable style="min-height: 40px; border: 1px solid"></div>
+<div id="host"></div>
+<button id="away">Elsewhere</button>
+<script>
+  // A field that React controls: its default value follows what is typed.
+  const field = document.getElementById('controlled');
+  field.addEventListener('input', () => { field.defaultValue = field.value; });
+  // And one inside a web component.
+  document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<textarea></textarea>';
+</script>

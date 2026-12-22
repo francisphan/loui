@@ -13,7 +13,7 @@
 // private window an in-memory session; neither exists until the user opens one.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen, clipboard, dialog } = require('electron');
 const paths = require('../shared/paths');
 const { Tabs, PRESETS, toUrl, YOU, onStart } = require('./tabs');
 const { createSessions } = require('./sessions');
@@ -444,6 +444,7 @@ function start() {
   // Tabs' icons, for the window chrome's <img> (tabs.icon): bytes held in memory, never from the web.
   session.defaultSession.protocol.handle('loui-icon', (request) => tabs.iconResponse(request.url));
   tabs.openWindow = openWindow;
+  tabs.askLeave = askLeave;
   const first = openWindow({ blank: false });
   shields = createShields({ ses: userSes, tabs, home: paths.home, changed: pushState }); // after Tabs: the relay guard is asked first
   brave = createBrave({ tabs, settings, save: saveSettings, changed: pushState });
@@ -807,6 +808,17 @@ const describeWindows = () => tabs.windows.map((w) => ({
 }));
 const windowById = (id) => tabs.windows.find((w) => w.id === id) || null;
 
+// Whether to leave a page that holds unsaved changes (tabs.mayLeave()). Chromium
+// waits for the answer there and then, so this cannot be a strip in the window.
+const leaving = { answer: false, asked: [] }; // LOUI_TEST: the answer given, and the tabs asked about
+function askLeave(tab) {
+  if (process.env.LOUI_TEST) { leaving.asked.push(tab.id); return leaving.answer; }
+  return dialog.showMessageBoxSync(tab.window.win, {
+    type: 'question', message: 'Leave this page?', detail: 'Changes you made may not be saved.',
+    buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, noLink: true,
+  }) === 0;
+}
+
 // Lets the test suite do what only the window chrome can (allow a hand-over,
 // take over a group) and read the window's state. Off unless LOUI_TEST is set.
 async function testHook({ ui, arg }) {
@@ -915,6 +927,8 @@ async function testHook({ ui, arg }) {
     if (wc) Object.getPrototypeOf(wc).sendInputEvent.call(wc, { type: arg.type, keyCode: arg.key, modifiers: arg.modifiers || [] });
     return 'ok';
   }
+  // The answer to "Leave this page?" from here on; returns the tabs it was asked about since the last call.
+  if (ui === 'leave:answer') { leaving.answer = arg; return leaving.asked.splice(0); }
   if (ui === 'tab:sleep') return sleep.sleepNow(arg); // as "Sleep this tab now" in the tab menu
   // Runs a script in any tab's page, which the tools only allow in a session's own tabs.
   // acted: as if the user had just clicked or typed in the tab (a page may then open a tab).

@@ -790,13 +790,20 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
       const seen = (tab) => (tab?.watched && tab.wc && tabs.get(tab.id) === tab && tab.group === session.group
         ? held(c, tab).catch(() => '') : '');
       const late = await seen(current);
+      // Whether a page with unsaved changes was left or kept meanwhile (tabs.mayLeave()).
+      for (const t of tabs.in(session.group)) t.unsaved = null;
+      const unsaved = () => {
+        const now = tabs.in(session.group).map((t) => t.unsaved);
+        if (now.includes('kept')) throw new Error("The tab did not leave its page: the page holds unsaved changes of the user's. Ask them, or use another tab.");
+        return now.includes('left') ? 'The page that was left held unsaved changes, which are gone.' : '';
+      };
       // The Claude panel works in the user's own tabs: when it last did, for
       // what only the user may do there (certs.js).
       const stamp = () => { const t = tabs.current(session.group); if (t && session.group === YOU) t.panelAt = Date.now(); };
       stamp();
       try {
         const out = await handler.run(args, c);
-        const note = [late, await seen(tabs.current(session.group)), await stopped()].filter(Boolean).join('\n');
+        const note = [late, unsaved(), await seen(tabs.current(session.group)), await stopped()].filter(Boolean).join('\n');
         return note ? [...text(note), ...out] : out;
       } catch (e) {
         const note = [late, await stopped()].filter(Boolean).join('\n');

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { launch } = require('./drive');
@@ -109,4 +110,27 @@ test('a session\'s closed tabs cannot be reopened', async () => {
   const after = (await b.state()).tabs;
   assert.equal(after.length, before + 1);
   assert.ok(!after.some((t) => t.url.endsWith('?session')));
+});
+
+test('a pinned tab whose site is down when Loui starts keeps its address', async () => {
+  // Not from the test server, whose pages Chromium keeps and shows again without it.
+  const site = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<title>Mail</title>'));
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  await b.ui('tab:new', `http://127.0.0.1:${site.address().port}/mail`);
+  await settled();
+  const mail = (await mine()).find((t) => t.active);
+  await b.ui('tab:pin', { id: mail.id, on: true });
+  await b.ui('tab:new', b.base);
+  await settled();
+  await b.close();
+  site.closeAllConnections();
+  site.close();
+  fs.rmSync(path.join(home, 'loui.sock'), { force: true });
+  b = await launch({}, { home });
+  await settled();
+  await pause(1500); // tabs.json is written within a second
+  assert.equal((await mine()).find((t) => t.pinned).url, mail.url);
+  const saved = JSON.parse(fs.readFileSync(path.join(home, 'tabs.json'), 'utf8')).windows[0].tabs.find((t) => t.pinned).history;
+  assert.equal(saved.entries[saved.index].url, mail.url);
+  assert.ok(!saved.entries.some((e) => e.url === 'about:blank'));
 });
