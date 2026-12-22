@@ -150,6 +150,10 @@ function createDownloads({ ses, tabs, home, changed }) {
     });
     save();
     changed();
+    // A tab a link opened only to fetch this file has nothing to show: it closes.
+    if (tab?.openerId && /^(about:blank)?$/.test(wc.getURL()) && !wc.navigationHistory.canGoBack()) {
+      setImmediate(() => { if (tab.wc === wc && tabs.list.includes(tab)) tabs.closeToOpener(tab); });
+    }
   });
   attach(ses);
 

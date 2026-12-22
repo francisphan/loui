@@ -84,7 +84,11 @@ function toUrl(input) {
   const text = input.trim();
   if (!text) return 'about:blank';
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^(about|data|file|view-source):/i.test(text)) return text;
-  if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)) return 'http://' + text;
+  // This machine, an IP address, or a name with a port (nas:8080): a router or
+  // another device on the network, which seldom has https.
+  if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[\da-f:.]+\])(:\d+)?(\/|$)/i.test(text) || /^(?=[\w-]*[a-z])[\w-]+:\d{1,5}(\/|$)/i.test(text)) {
+    return (/^[^/]+[^:/]:443(\/|$)/.test(text) ? 'https://' : 'http://') + text;
+  }
   if (!/\s/.test(text) && /^[^/]+\.[^/]+/.test(text)) return 'https://' + text;
   return searchFor(text);
 }
@@ -512,12 +516,7 @@ class Tabs extends EventEmitter {
       // Its page is gone already: close() has only the empty view to take away.
       try { tab.window.win.contentView.removeChildView(tab.view); } catch {}
       tab.view = tab.wc = null;
-      // And the user is back on the page it was opened from (where a sign-in
-      // that just finished shows), not on whichever tab was beside it.
-      const from = this.get(tab.openerId);
-      const back = from && from.window === tab.window && from.group === tab.group && this.onScreen(tab);
-      this.close(tab.id);
-      if (back && this.list.includes(from)) { this.select(from.id); from.wc?.focus(); }
+      this.closeToOpener(tab);
     });
     // The page asks not to be left (beforeunload). Unanswered, Electron keeps it, without a word.
     wc.on('will-prevent-unload', (e) => { if (this.mayLeave(tab)) e.preventDefault(); });
@@ -864,6 +863,19 @@ class Tabs extends EventEmitter {
     this.ensure(w);
     if (wasOnScreen) this.showOther(w, next);
     this.emit('change');
+  }
+
+  // Closes a pop-up, and the user is back on the page it was opened from
+  // (where a sign-in that just finished shows), not on whichever tab was
+  // beside it. So is a session that was working in it.
+  closeToOpener(tab) {
+    const from = this.get(tab.openerId);
+    const same = from && from.window === tab.window && from.group === tab.group;
+    const back = same && this.onScreen(tab);
+    const led = same && this.group(tab.group)?.current === tab.id;
+    this.close(tab.id);
+    if (back && this.list.includes(from)) { this.select(from.id); from.wc?.focus(); }
+    else if (led) this.group(from.group).current = from.id;
   }
 
   // A window always has one of the user's tabs, as the single window always

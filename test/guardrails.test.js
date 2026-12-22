@@ -821,6 +821,36 @@ test('Enter in a form is judged by the button it presses', async () => {
   s.end();
 });
 
+test('Enter after typing is judged by the control that has the focus then', async () => {
+  const s = b.as('g-moved', 'Claude Code');
+  const page = await s.text('navigate', { url: `${b.base}/guard6.html` });
+  const type = (start) => s.text('type', { ref: ref(page, start), text: 'x', submit: true });
+  // The page moves the focus as soon as something is typed.
+  await js('g-moved', "document.querySelector('form:last-of-type input').oninput = () => document.getElementById('pay').focus(); 1");
+  await blocks('g-moved', type('textbox "Filter"'), 'click "Pay now"');
+  // Allowed for the field, and asked again for where the Enter would go instead.
+  await js('g-moved', "document.querySelector('[aria-label=Chat]').oninput = () => document.getElementById('delete').focus(); 1");
+  const typing = type('textbox "Chat"');
+  const g = await promptAfter(lastAsked);
+  lastAsked = g;
+  assert.equal(g.what, 'press Enter in "Chat" (next to "Send message")');
+  await answer(g, 'once');
+  await blocks('g-moved', typing, 'click "Delete account"');
+  s.end();
+});
+
+test('a box named after its own text is asked about once', async () => {
+  const s = b.as('g-once', 'Claude Code');
+  await s.text('navigate', { url: `${b.base}/guard2.html` });
+  await js('g-once', "document.getElementById('box').removeAttribute('aria-label'); document.getElementById('box').setAttribute('role', 'textbox')");
+  const typing = s.text('type', { ref: ref(await s.text('snapshot'), 'textbox ""'), text: 'hello', submit: true });
+  const g = await promptAfter(lastAsked);
+  lastAsked = g;
+  await answer(g, 'once');
+  assert.match(await Promise.race([typing, promptAfter(g).then((again) => assert.fail(`asked again: ${again.what}`))]), /text "chat sent"/);
+  s.end();
+});
+
 test('typing into a button is asked about like the click it is', async () => {
   const s = b.as('g-typed', 'Claude Code');
   const page = await s.text('navigate', { url: `${b.base}/guard6.html` });
