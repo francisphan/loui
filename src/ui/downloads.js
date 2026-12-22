@@ -120,7 +120,9 @@ function drawDownloads(downloads) {
     node.querySelector('.name').title = d.name;
     node.querySelector('.by').textContent = d.by || '';
     node.querySelector('.by').title = d.by ? `Downloaded in ${d.by}'s tab` : '';
-    node.querySelector('.detail').textContent = describe(d, pace, now);
+    // missed: the folder chosen in Settings, when the file could not be saved there.
+    node.querySelector('.detail').textContent = describe(d, pace, now) + (d.missed ? `. The folder ${d.missed} can't be used` : '');
+    node.querySelector('.detail').title = d.missed || '';
     const live = d.state === 'progressing' || d.state === 'paused';
     node.querySelector('.bar').hidden = !live;
     // A download that does not say how big it is has a bar that only shows it is going.

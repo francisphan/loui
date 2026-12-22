@@ -911,7 +911,7 @@ body:is(.relay-open, .perms-open) #panel { display: none; }
 .download .name { grid-area: name; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .download .by { grid-area: by; color: var(--claude); font-size: 12.5px; font-weight: 650; white-space: nowrap; }
 .download .by:empty { display: none; }
-.download .detail { grid-area: detail; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.download .detail { grid-area: detail; overflow: hidden; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
 .download.progressing .detail { font-style: italic; } /* in motion, as elsewhere */
 .download.cancelled .name, .download.interrupted .name, .download.gone .name { color: var(--ink-2); font-weight: 400; }
 .download .bar { grid-area: bar; height: 3px; margin: 1px 0 3px; overflow: hidden; border-radius: 2px; background: var(--shoal); }
