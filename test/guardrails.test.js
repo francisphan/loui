@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { launch } = require('./drive');
+const { launch, serveFixture } = require('./drive');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const { classify, inspectBody } = require('../src/main/guardrails');
 
@@ -780,4 +780,96 @@ test('a click inside a frame from another site is asked about, and then lands in
   await clicking;
   await wait('the press in the frame', async () => (await inner('window.clicks || 0')) === 1);
   s.end();
+});
+
+// ── what a key or typing sets off ─────────────────────────────────────────
+// Asked about as `what`, and nothing reaches the page when it is blocked.
+let lastAsked = { id: 0 };
+const blocks = async (group, acting, what) => {
+  // An action that is not asked about ends instead: said so at once, not after a wait.
+  const g = await Promise.race([promptAfter(lastAsked), acting.then(() => assert.fail(`not asked: ${what}`))]);
+  lastAsked = g;
+  assert.equal(g.what, what);
+  await answer(g, 'block');
+  await assert.rejects(acting, /declined/);
+  assert.equal(await read(group), 'nothing yet');
+};
+
+test('Enter and Space are asked about however their names are spelled', async () => {
+  const s = b.as('g-spelled', 'Claude Code');
+  await s.text('navigate', { url: `${b.base}/guard6.html` });
+  await js('g-spelled', "document.getElementById('pay').focus()");
+  for (const key of ['Space', 'space', 'SPACE', 'Spacebar', 'Enter', 'enter', 'return']) {
+    await blocks('g-spelled', s.text('press_key', { key }), 'click "Pay now"');
+  }
+  await js('g-spelled', "document.querySelector('[aria-label=Chat]').focus()");
+  await blocks('g-spelled', s.text('press_key', { key: 'enter' }), 'press Enter in "Chat" (next to "Send message")');
+  s.end();
+});
+
+test('Enter in a form is judged by the button it presses', async () => {
+  const s = b.as('g-default', 'Claude Code');
+  const page = await s.text('navigate', { url: `${b.base}/guard6.html` });
+  const enter = (start) => s.text('type', { ref: ref(page, start), text: 'x', submit: true });
+  await blocks('g-default', enter('textbox "Type the repository name'), 'click "Delete this repository"');
+  await blocks('g-default', enter('textbox "Coupon"'), 'click "Place order"');
+  await blocks('g-default', enter('textbox "Comment"'), 'press Enter in "Comment" (next to "Send")');
+  await js('g-default', "document.querySelector('[type=checkbox]').focus()");
+  await blocks('g-default', s.text('press_key', { key: 'Enter' }), 'click "Delete this repository"');
+  assert.match(await enter('textbox "Filter"'), /text "filtered"/, 'an ordinary form is not asked about');
+  await noPrompt();
+  s.end();
+});
+
+test('typing into a button is asked about like the click it is', async () => {
+  const s = b.as('g-typed', 'Claude Code');
+  const page = await s.text('navigate', { url: `${b.base}/guard6.html` });
+  await blocks('g-typed', s.text('type', { ref: ref(page, 'button "Pay now"'), text: 'hi' }), 'click "Pay now"');
+  s.end();
+});
+
+test('a key is judged again if the focus moved while the user was asked', async () => {
+  const s = b.as('g-focus', 'Claude Code');
+  await s.text('navigate', { url: `${b.base}/guard6.html` });
+  await js('g-focus', "document.getElementById('send').focus()");
+  const pressing = s.text('press_key', { key: 'Enter' });
+  const g = await promptAfter(lastAsked);
+  lastAsked = g;
+  assert.equal(g.what, 'click "Send"');
+  await js('g-focus', "document.getElementById('delete').focus()");
+  await answer(g, 'once');
+  await blocks('g-focus', pressing, 'click "Delete account"');
+  // Where it stayed, what was allowed goes through, asked once.
+  await js('g-focus', "document.getElementById('send').focus()");
+  const sending = s.text('press_key', { key: 'Enter' });
+  lastAsked = await promptAfter(lastAsked);
+  await answer(lastAsked, 'once');
+  assert.match(await sending, /text "sent"/);
+  s.end();
+});
+
+test('Enter and Space in a frame Loui cannot read are asked about', async () => {
+  const other = await serveFixture(); // another port: another origin of the same site
+  const s = b.as('g-inframe', 'Claude Code');
+  try {
+    await s.text('navigate', { url: `${b.base}/guard6.html` });
+    const id = (await tabOf('g-inframe')).id;
+    await js('g-inframe', `(() => { const f = document.createElement('iframe'); f.src = 'http://127.0.0.1:${other.address().port}/frame-inner.html'; document.body.prepend(f); })()`);
+    const inner = (code) => b.ui('frame:js', { id, match: 'frame-inner', code }).catch(() => null);
+    await wait('the frame', () => inner('!!document.getElementById("b")'));
+    await s.text('press_key', { key: 'Tab' });
+    await wait('the focus in the frame', () => inner('document.activeElement.id === "b"'));
+    for (const key of ['Enter', 'Space']) {
+      await blocks('g-inframe', s.text('press_key', { key }), 'click inside a part of the page that comes from 127.0.0.1, which Loui cannot read');
+    }
+    assert.equal(await inner('window.clicks || 0'), 0);
+    const pressing = s.text('press_key', { key: 'Enter' });
+    lastAsked = await promptAfter(lastAsked);
+    await answer(lastAsked, 'once');
+    await pressing;
+    assert.equal(await inner('window.clicks || 0'), 1);
+  } finally {
+    s.end();
+    other.close();
+  }
 });

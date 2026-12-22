@@ -406,14 +406,23 @@
         submits = type === 'submit' || type === 'image' || (how === 'enter' && TEXT_INPUT.test(type));
       }
     }
-    // Enter in a text box outside a form does what the page's script says,
+    // Enter in a field of a form (not in a text area) presses the form's first
+    // submit button, so that is judged too. One that is disabled counts:
+    // typing in the field may enable it.
+    let presses = null;
+    if (how === 'enter' && form && t.tagName === 'INPUT' && !/^(submit|image|button|reset|file)$/.test(type)) {
+      const by = [...t.getRootNode().querySelectorAll('button,input')]
+        .find((b) => b.form === form && /^(submit|image)$/.test(b.type));
+      if (by) presses = guardOf(by);
+    }
+    // Enter in any other text box does what the page's script says,
     // which is often what the button next to it does (a chat's Send).
     let beside = null;
     const box = t.tagName === 'TEXTAREA' || t.isContentEditable || (t.tagName === 'INPUT' && TEXT_INPUT.test(type));
-    if (how === 'enter' && !form && box) {
+    if (how === 'enter' && !presses && box) {
       beside = [];
       const body = t.ownerDocument.body;
-      for (let n = t.parentElement, up = 0; n && n !== body && up < 4; n = n.parentElement, up++) {
+      for (let n = t.parentElement, up = 0; n && n !== body && up < 4; n = n === form ? null : n.parentElement, up++) {
         for (const b of n.querySelectorAll('button,[role=button],input[type=submit],input[type=button]')) {
           const name = holds(t, b) ? '' : nameOf(b);
           if (name && !beside.includes(name) && beside.length < 12) beside.push(name);
@@ -433,7 +442,7 @@
       role, name: nameOf(t), submits, clickable, form: form ? fieldsIn(form) : {},
       href: t.closest('a[href]')?.href || null,
       near: clean(t.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')?.innerText, 300) || null,
-      beside,
+      beside, presses,
     };
   }
   function guardAt({ x, y }) {
@@ -444,7 +453,10 @@
     let a = document.activeElement;
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     while (a?.tagName === 'IFRAME') {
-      try { a = a.contentDocument?.activeElement; } catch { a = null; }
+      let doc = null;
+      try { doc = a.contentDocument; } catch {}
+      if (!doc) break; // it cannot be read from here: the frame itself is judged (guardOf)
+      a = doc.activeElement;
     }
     return a && a !== document.body ? guardOf(a, how) : null;
   }
@@ -456,6 +468,7 @@
     const role = roleOf(el) || el.tagName.toLowerCase();
     const name = nameOf(el);
     const guard = guardOf(el, how);
+    const press = guardOf(el); // the click that `type` puts the caret with
     const secret = el.tagName === 'INPUT' && !!fieldKind(el); // what is typed here is never kept (activity.js)
     if (scroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     let r = rectOf(el);
@@ -472,7 +485,7 @@
     // A click goes to whatever is at the point, so that is judged as well
     // (guardrails): something laid over the element, or a control inside it.
     const over = hit && hit !== el ? guardOf(hit) : null;
-    return { x, y, rect: r, role, name, covered, guard, over, secret };
+    return { x, y, rect: r, role, name, covered, guard, press, over, secret };
   }
 
   // ── what a script of Claude's sets off (evaluate, select_option) ────────
@@ -505,7 +518,7 @@
   // A superset of what guardrails.js asks about; it decides.
   const matters = (words, info) => words.test(plain(info.name)) ||
     (info.submits && (info.form.card || info.form.password || info.form.otp)) ||
-    (info.beside || []).some((n) => words.test(plain(n)));
+    (info.beside || []).some((n) => words.test(plain(n))) || (!!info.presses && matters(words, info.presses));
 
   // Whether an event a script sends to el follows from the real input just
   // before: it goes to what that input went to (or to something around it),

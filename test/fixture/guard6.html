@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Guard 6</title></head>
+<body>
+  <h1>What a key or typing sets off</h1>
+  <p id="out">nothing yet</p>
+  <button id="pay" onclick="out.textContent = 'paid'">Pay now</button>
+  <button id="send" onclick="out.textContent = 'sent'">Send</button>
+  <button id="delete" onclick="out.textContent = 'deleted'">Delete account</button>
+  <div><input aria-label="Chat" onkeydown="if (event.key === 'Enter') out.textContent = 'chat sent'"><button>Send message</button></div>
+  <form onsubmit="out.textContent = 'repository deleted'; return false">
+    <label>Type the repository name to confirm <input></label>
+    <label>I understand <input type="checkbox"></label>
+    <button>Delete this repository</button>
+  </form>
+  <form onsubmit="out.textContent = 'ordered'; return false">
+    <label>Coupon <input></label><button form="other">Not this one</button><button>Place order</button>
+  </form>
+  <form onsubmit="return false">
+    <label>Comment <textarea onkeydown="if (event.key === 'Enter') out.textContent = 'comment sent'"></textarea></label>
+    <button type="button">Send</button>
+  </form>
+  <form onsubmit="out.textContent = 'filtered'; return false"><label>Filter <input></label><button>Apply</button></form>
+</body></html>

@@ -20,7 +20,7 @@ const jpeg = (img) => ({ type: 'image', data: img.toJPEG(82).toString('base64'),
 
 const KEY_NAMES = {
   arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', esc: 'Escape',
-  return: 'Enter', ' ': 'Space', spacebar: 'Space', del: 'Delete', pageup: 'PageUp',
+  enter: 'Enter', return: 'Enter', space: 'Space', ' ': 'Space', spacebar: 'Space', del: 'Delete', pageup: 'PageUp',
   pagedown: 'PageDown',
 };
 const MODIFIERS = {
@@ -481,8 +481,9 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
         // and one-time-code fields, where it keeps only how much.
         const first = await look();
         if (value) c.note(first.secret ? `(${value.length} characters)` : value);
-        // The field is clicked first, and that click reaches whatever is on top of it.
-        const judge = (t) => guard.judge(c.session, tab, t.over) || (submit ? guard.judge(c.session, tab, t.guard) : null);
+        // The field is clicked first (it may be a button), and that click reaches whatever is on top of it.
+        const judge = (t) => guard.judge(c.session, tab, t.over) || guard.judge(c.session, tab, t.press) ||
+          (submit ? guard.judge(c.session, tab, t.guard) : null);
         const target = await approach(c, tab, look, judge, (t) => `typing into "${shorten(t.name || t.role)}"`, 'type');
         await mouse(tab, target);
         c.own(tab);
@@ -502,14 +503,27 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
       label: (a) => `pressing ${a.key}`,
       async run({ key: chord }, c) {
         const tab = c.need();
-        // Enter or Space on a focused control acts like submitting or clicking it.
-        const { keyCode } = parseKey(chord);
-        if (keyCode === 'Enter' || keyCode === 'Space') {
-          const info = await page(tab, 'guardFocus', { how: keyCode === 'Enter' ? 'enter' : 'click' }).catch(() => null);
-          await guarded(c, tab, guard.judge(c.session, tab, info));
-        }
         await tabs.settled(tab);
         c.own(tab);
+        // Enter or Space on a focused control acts like submitting or clicking it.
+        // The focus can move while the user is asked, so it is looked at again
+        // until the key would do nothing to ask about, or what was just allowed
+        // (as approach() does for a click).
+        const { keyCode } = parseKey(chord);
+        if (keyCode === 'Enter' || keyCode === 'Space') {
+          const look = async () => guard.judge(c.session, tab,
+            await page(tab, 'guardFocus', { how: keyCode === 'Enter' ? 'enter' : 'click' }).catch(() => null));
+          let found = await look();
+          for (let round = 0, allowed; found && found.what !== allowed; round++) {
+            if (round === 3) throw new Error('The page kept moving the focus, so Loui did not press the key. Take a new snapshot.');
+            await guarded(c, tab, found);
+            allowed = found.what;
+            await tabs.settled(tab);
+            c.own(tab);
+            found = await look();
+          }
+          c.own(tab);
+        }
         key(tab, chord);
         return after(c, tab, `Pressed ${chord}.`);
       },
