@@ -117,12 +117,15 @@ const listed = (sites, url) => {
 //   info: { role, name, submits, form: { card, password, otp }, href,
 //     clickable: not a button or a link, but it takes clicks (onclick, cursor: pointer),
 //     near: the words of the dialog it is in,
-//     beside: names of the buttons next to a text box outside a form, for Enter in it }
+//     beside: names of the buttons next to a text box whose form has no submit button, for Enter in it,
+//     presses: the same facts about the form's submit button, for Enter in a field that presses it }
 function classify(info, sites = []) {
   if (!info) return null;
   // Loui cannot see what a press inside a frame from another site lands on (a
   // card form's Pay button, a sign-in button), so the press is asked about.
   if (info.frame) return { kind: 'frame', what: `click inside a part of the page that comes from ${info.frame}, which Loui cannot read` };
+  const pressed = info.presses && classify(info.presses, sites);
+  if (pressed) return pressed;
   const name = plain(info.name);
   const said = `"${shorten((info.name || '').trim())}"`;
   const short = name.length <= 60 && name.split(' ').length <= 6;

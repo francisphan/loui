@@ -367,13 +367,16 @@ stops the questions for that session.
   elsewhere they open a menu, a box or a page; Confirm or Yes in a dialog
   about paying or deleting;
   submitting a form that holds card, password or one-time-code fields (by a
-  click, or Enter); Enter in a chat box with a Send button beside it; opening
+  click, or Enter); Enter in a field of a form whose submit button is one of
+  these; Enter in a chat box with a Send button beside it; Enter or Space
+  inside a part of the page Loui cannot read (as for a click there); opening
   a site on your list; `evaluate` on a page with card or password fields; and
   `evaluate` with code that reads like it clicks, submits or calls a handler
   (`.click(`, `.submit(`, `dispatchEvent(`, `el.onclick()`), on a page that
   has such a control.
   A click is judged on what it will land on (something laid over the element
-  counts), and again just before it is sent.
+  counts), and again just before it is sent; so are Enter and Space, on what
+  has the focus.
 - **What a script of Claude's does:** a click, a press of the mouse, a submit
   or an Enter that `evaluate` sends to such a control is stopped in the page
   and asked about, then let through if you allow it; so is what a `<select>`
