@@ -101,6 +101,31 @@ test('a tab moves to another window, and to a new one', async () => {
   await wait('the window to close', async () => (await windows()).length === 2);
 });
 
+test('a tab let go where windows overlap goes to the one in front', async () => {
+  const three = await b.ui('window:new');
+  const at = { x: 400, y: 300 };
+  for (const id of [one, two, three]) await b.ui('window:place', { id, x: 80, y: 30, width: 900, height: 700 });
+  await from(two, 'tab:new', b.base + '/second.html?dragged');
+  const { id } = await tabIn(two);
+  const holds = async (w) => (await win(w)).tabs.includes(id);
+  // Behind the two others: it goes to the one in front, not the one opened first.
+  for (const w of [two, one, three]) { await b.ui('window:focus', w); await pause(20); }
+  await b.ui('tab:detach', { id, ...at });
+  assert.ok(await holds(three));
+  // In front itself: let go over itself, it stays.
+  await b.ui('window:focus', three);
+  await b.ui('tab:detach', { id, ...at });
+  assert.ok(await holds(three));
+  // Behind a newer window: to that one, though the point is within its own bounds too.
+  await pause(20);
+  await b.ui('window:focus', two);
+  await b.ui('tab:detach', { id, ...at });
+  assert.ok(await holds(two));
+  await b.ui('tab:close', id);
+  await b.ui('window:close', three);
+  await wait('the window to close', async () => (await windows()).length === 2);
+});
+
 test('a session\'s group goes in the window focused last, its tools work there, and it can move', async () => {
   await b.ui('window:focus', two);
   const s = b.as('w', 'Claude Code · windows');

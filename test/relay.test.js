@@ -254,6 +254,15 @@ test('a session whose event stream drops is kept while a call is waiting for its
     const two = await midCall(gone.signal);
     gone.abort();
     await until(() => got.some((m) => m.end === two.id), 'the abandoned session to end', 3000);
+
+    // A cancelled call gets no answer, so its request stays open: that holds
+    // the session only until the browser is done with the call.
+    const three = await midCall();
+    await post({ method: 'notifications/cancelled', params: { requestId: 2 } }, three.id);
+    await sleep(900);
+    assert.ok(!got.some((m) => m.end === three.id), 'the call is still running in the browser');
+    slow.send(JSON.stringify({ id: three.call.id, content: [{ type: 'text', text: 'too late' }] }));
+    await until(() => got.some((m) => m.end === three.id), 'the session to end after a cancelled call', 3000);
   } finally {
     slow.terminate();
     await r.close();

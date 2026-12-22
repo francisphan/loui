@@ -405,8 +405,9 @@ function openWindow({ private: priv = false, blank = true, at } = {}) {
   return w;
 }
 
-// The window whose bounds hold a point on screen (where a dragged tab was let go).
-const windowAt = ({ x, y }) => tabs.windows.find((w) => {
+// The window whose bounds hold a point on screen (where a dragged tab was let
+// go). Where windows overlap, the one focused last, which is the one in front.
+const windowAt = ({ x, y }) => [...tabs.windows].sort((a, b) => b.focusedAt - a.focusedAt).find((w) => {
   if (w.win.isDestroyed() || w.win.isMinimized()) return false;
   const b = w.win.getBounds();
   return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
@@ -829,6 +830,7 @@ async function testHook({ ui, arg }) {
   if (ui === 'windows') return describeWindows();
   if (ui === 'window:new') return openWindow({ private: !!arg?.private }).id;
   if (ui === 'window:focus') { tabs.focus(windowById(arg)); return 'ok'; }
+  if (ui === 'window:place') { windowById(arg.id).win.setBounds(arg); return 'ok'; }
   if (ui === 'window:close') { windowById(arg)?.win.close(); return 'ok'; }
   if (ui === 'tab:to-window') { tabs.toWindow(arg.id, windowById(arg.window)); return 'ok'; }
   if (ui === 'group:to-window') { tabs.groupToWindow(arg.group, windowById(arg.window)); return 'ok'; }

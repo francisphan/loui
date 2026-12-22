@@ -97,14 +97,21 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
   // the DOM to stop changing (bounded, since some pages never do).
   async function settle(tab, calm = { quiet: 250, max: 1500 }) {
     await sleep(100);
-    if (tab.wc.isDestroyed()) return;
-    if (tab.wc.isLoadingMainFrame()) {
+    const wc = tab.wc;
+    if (wc.isDestroyed()) return;
+    // A tab opened only for a download closes meanwhile: nothing more to wait for.
+    let end;
+    const gone = new Promise((r) => { end = r; });
+    wc.once('destroyed', end);
+    if (wc.isLoadingMainFrame()) {
       await Promise.race([
-        new Promise((r) => tab.wc.once('did-stop-loading', r)),
+        new Promise((r) => wc.once('did-stop-loading', r)),
+        gone,
         sleep(15000),
       ]);
     }
-    await page(tab, 'calm', calm).catch(() => {});
+    await Promise.race([page(tab, 'calm', calm).catch(() => {}), gone]);
+    wc.off('destroyed', end);
   }
 
   async function outline(tab, ref) {
@@ -133,6 +140,7 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
     if (now !== tab) {
       await settle(now);
       c.own(now);
+      if (!tabs.get(now.id)) return text(`${said} This opened a new tab, which has closed again (one opened only for a download does).\n\n${await outline(c.need())}`);
       said += ` This opened a new tab (${now.id}), which is now active.`;
     }
     return text(`${said}\n\n${await outline(now)}`);
@@ -299,6 +307,30 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
       if (!now || now.what === allowed) return target;
     }
     throw new Error('The page kept changing what is under the pointer, so Loui did not click. Take a new snapshot.');
+  }
+
+  // Enter or Space on a focused control acts like submitting or clicking it.
+  // The focus can move while the user is asked, so it is looked at again
+  // until the key would do nothing to ask about, or what was just allowed
+  // (as approach() does for a click).
+  // field: what `type` typed into, { ref, name, allowed: what the user already
+  // allowed there }. A field may be named after its own text, so while it has
+  // the focus it goes by the name it had when that was asked.
+  async function approachKey(c, tab, how, field = {}) {
+    const look = async () => {
+      const info = await page(tab, 'guardFocus', { how, ref: field.ref }).catch(() => null);
+      return guard.judge(c.session, tab, info?.typed ? { ...info, name: field.name } : info);
+    };
+    let found = await look();
+    for (let round = 0, allowed = field.allowed; found && found.what !== allowed; round++) {
+      if (round === 3) throw new Error('The page kept moving the focus, so Loui did not press the key. Take a new snapshot.');
+      await guarded(c, tab, found);
+      allowed = found.what;
+      await tabs.settled(tab);
+      c.own(tab);
+      found = await look();
+    }
+    c.own(tab);
   }
 
   // What was stopped in the page since the last look (lib.js: a click, a
@@ -494,7 +526,13 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
         if (clear && !value) key(tab, 'Delete');
         if (value) await tab.wc.insertText(value);
         c.own(tab);
-        if (submit) key(tab, 'Enter');
+        if (submit) {
+          // The page may have moved the focus when the text went in: Enter goes to what has it now.
+          await sleep(60);
+          c.own(tab);
+          await approachKey(c, tab, 'enter', { ref, name: target.guard?.name, allowed: judge(target)?.what });
+          key(tab, 'Enter');
+        }
         return after(c, tab, `Typed into ${target.role} "${shorten(target.name)}"${submit ? ' and pressed Enter' : ''}.`);
       },
     },
@@ -505,25 +543,8 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
         const tab = c.need();
         await tabs.settled(tab);
         c.own(tab);
-        // Enter or Space on a focused control acts like submitting or clicking it.
-        // The focus can move while the user is asked, so it is looked at again
-        // until the key would do nothing to ask about, or what was just allowed
-        // (as approach() does for a click).
         const { keyCode } = parseKey(chord);
-        if (keyCode === 'Enter' || keyCode === 'Space') {
-          const look = async () => guard.judge(c.session, tab,
-            await page(tab, 'guardFocus', { how: keyCode === 'Enter' ? 'enter' : 'click' }).catch(() => null));
-          let found = await look();
-          for (let round = 0, allowed; found && found.what !== allowed; round++) {
-            if (round === 3) throw new Error('The page kept moving the focus, so Loui did not press the key. Take a new snapshot.');
-            await guarded(c, tab, found);
-            allowed = found.what;
-            await tabs.settled(tab);
-            c.own(tab);
-            found = await look();
-          }
-          c.own(tab);
-        }
+        if (keyCode === 'Enter' || keyCode === 'Space') await approachKey(c, tab, keyCode === 'Enter' ? 'enter' : 'click');
         key(tab, chord);
         return after(c, tab, `Pressed ${chord}.`);
       },

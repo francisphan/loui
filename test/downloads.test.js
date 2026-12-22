@@ -15,6 +15,7 @@ let served = 0;
 const held = []; // responses of slow downloads, waiting for release()
 
 // /file/<name>: a small attachment whose body says which request it was.
+// /late/<name>: the same, answered after a moment.
 // /slow/<name>: sends its first part, then waits until release() is called.
 function serveFiles() {
   server = http.createServer((req, res) => {
@@ -23,6 +24,8 @@ function serveFiles() {
     if (kind === 'file') {
       const body = `request ${++served}`;
       res.writeHead(200, { ...headers, 'content-length': body.length }).end(body);
+    } else if (kind === 'late') {
+      setTimeout(() => res.writeHead(200, { ...headers, 'content-length': 4 }).end('late'), 700);
     } else if (kind === 'slow') {
       res.writeHead(200, { ...headers, 'content-length': SLOW_SIZE });
       res.write(Buffer.alloc(64 * 1024, 1));
@@ -141,6 +144,82 @@ test('a download from a Claude session\'s tab is saved too, marked with the sess
   assert.equal(d.by, 'Claude Code · demo');
   assert.ok(fs.existsSync(path.join(files, 'data.csv')));
   s.end();
+});
+
+test('a link that opens a new tab only to download a file leaves no empty tab, and the page it was on comes back', async () => {
+  const tabs = async () => (await b.state()).tabs;
+  await b.ui('go', b.base + '/second.html');
+  await new Promise((r) => setTimeout(r, 500));
+  const page = (await tabs()).find((t) => t.active);
+  // Another tab to the right, which would take the empty one's place on screen.
+  await b.ui('tab:new', b.base + '/index.html');
+  const other = (await tabs()).find((t) => t.active);
+  await b.ui('tab:select', page.id);
+  const click = (id, name, blank = false) => b.ui('tab:js', {
+    id, acted: true,
+    code: blank ? `window.open('').location = ${JSON.stringify(`${url}/file/${name}`)}; 1`
+      : `{ const a = document.createElement('a'); a.target = '_blank'; a.href = ${JSON.stringify(`${url}/file/${name}`)}; document.body.append(a); a.click(); a.remove(); }`,
+  });
+  for (const [name, blank] of [['invoice.pdf', false], ['export.pdf', true]]) {
+    await click(page.id, name, blank);
+    await finished(name);
+    assert.ok(fs.existsSync(path.join(files, name)));
+    let now;
+    for (let i = 0; i < 30 && (!now || now.length > 2); i++) { await new Promise((r) => setTimeout(r, 100)); now = await tabs(); }
+    assert.deepEqual(now.map((t) => t.id), [page.id, other.id], `${name}: the empty tab is gone`);
+    assert.equal(now.find((t) => t.active).id, page.id);
+  }
+
+  // A session's: it is back at work in the page the link was on.
+  const s = b.as('dl-blank', 'Claude Code · demo');
+  await s.call('navigate', { url: b.base + '/second.html' });
+  const own = (await tabs()).find((t) => t.group === 'dl-blank');
+  await s.call('tabs', { action: 'new' });
+  await s.call('tabs', { action: 'select', id: own.id });
+  await click(own.id, 'session.pdf');
+  await finished('session.pdf');
+  await new Promise((r) => setTimeout(r, 300));
+  const mine = (await tabs()).filter((t) => t.group === 'dl-blank');
+  assert.equal(mine.length, 2);
+  assert.equal(mine.find((t) => t.current).id, own.id);
+  // Clicked by the session itself, with a file that takes a moment to come: the click is answered from that page.
+  await b.ui('tab:js', { id: own.id, code: `document.body.innerHTML = '<a target="_blank" href="${url}/late/late.pdf">Statement</a>'; 1` });
+  const [, link] = /link "Statement" \[(e\d+)\]/.exec(await s.text('snapshot'));
+  const began = Date.now();
+  assert.match(await s.text('click', { ref: link }), /closed again[^]*link "Statement"/);
+  assert.ok(Date.now() - began < 8000, 'without waiting for the tab that is gone');
+  await finished('late.pdf');
+  s.end();
+
+  // A pop-up that shows a page and then downloads stays.
+  const opener = page.id;
+  await b.ui('tab:js', { id: opener, acted: true, code: `window.pop = window.open(${JSON.stringify(b.base + '/second.html?pop')}); 1` });
+  let pop;
+  for (let i = 0; i < 50 && !(pop && !pop.loading); i++) { await new Promise((r) => setTimeout(r, 100)); pop = (await tabs()).find((t) => t.url.endsWith('?pop')); }
+  await b.ui('tab:js', { id: opener, code: `window.pop.location = ${JSON.stringify(`${url}/file/kept.pdf`)}; 1` });
+  await finished('kept.pdf');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok((await tabs()).some((t) => t.id === pop.id), 'its page is still there to read');
+  await b.ui('tab:close', pop.id);
+
+  // So does one its opener wrote, which has no address of its own.
+  for (const [name, fill] of [
+    ['written.csv', 'p.document.write(html); p.document.close()'],
+    ['built.csv', 'p.document.body.innerHTML = html'],
+  ]) {
+    const before = (await tabs()).map((t) => t.id);
+    const html = `<textarea>notes</textarea><a href="${url}/file/${name}">Download CSV</a>`;
+    await b.ui('tab:js', { id: opener, acted: true, code: `{ const html = ${JSON.stringify(html)}; const p = window.open(''); ${fill}; } 1` });
+    let report;
+    for (let i = 0; i < 50 && !report; i++) { await new Promise((r) => setTimeout(r, 100)); report = (await tabs()).find((t) => !before.includes(t.id)); }
+    await b.ui('tab:js', { id: report.id, acted: true, code: `document.querySelector('textarea').value = 'typed'; document.querySelector('a').click(); 1` });
+    await finished(name);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok((await tabs()).some((t) => t.id === report.id), `${name}: the page is still there`);
+    assert.equal(await b.ui('tab:js', { id: report.id, code: `document.querySelector('textarea').value` }), 'typed');
+    await b.ui('tab:close', report.id);
+  }
+  await b.ui('tab:close', other.id);
 });
 
 test('an address a session had the tab load is not the user\'s doing: its page gets one download, not several', async () => {

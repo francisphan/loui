@@ -25,6 +25,23 @@ test('Brave Search is the default', async () => {
   assert.equal(await b.ui('to-url', 'example.com'), 'https://example.com', 'addresses are still addresses');
 });
 
+test('an IP address, or a machine name with a port, goes to http', async () => {
+  for (const [typed, url] of [
+    ['192.168.1.1', 'http://192.168.1.1'],
+    ['10.0.0.5:8080/x', 'http://10.0.0.5:8080/x'],
+    ['[fd00::5]:8080', 'http://[fd00::5]:8080'],
+    ['nas:7332', 'http://nas:7332'],
+    ['my-nas:7332/a.b', 'http://my-nas:7332/a.b'],
+    ['localhost:5173', 'http://localhost:5173'],
+    // Port 443 is https; a name with a dot is as before.
+    ['10.0.0.5:443/x', 'https://10.0.0.5:443/x'],
+    ['example.com:8080', 'https://example.com:8080'],
+    ['192.168.1.1.example.com', 'https://192.168.1.1.example.com'],
+  ]) assert.equal(await b.ui('to-url', typed), url);
+  // Words and times are still searched for.
+  for (const words of ['nas', '2:30', 'note: 5', 'nas:port']) assert.match(await b.ui('to-url', words), /^https:\/\/search\.brave\.com/, words);
+});
+
 test('another engine can be chosen, and is kept', async () => {
   for (const [engine, url] of [
     ['duckduckgo', 'https://duckduckgo.com/?q=a%26b'],

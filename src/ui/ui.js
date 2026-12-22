@@ -667,16 +667,14 @@ tabsBox.addEventListener('drop', (e) => {
   e.preventDefault();
   loui.send('tab:move', { id: dragging.id, group: spot.group, index: spot.index, pinned: spot.pinned });
 });
-// Whether a point on screen lies outside this window.
-const outside = (x, y) => x < window.screenX || y < window.screenY ||
-  x >= window.screenX + window.outerWidth || y >= window.screenY + window.outerHeight;
 tabsBox.addEventListener('dragend', (e) => {
   const was = dragging;
   dragging = null;
   clearDrop();
   drawTabs(); // also puts back the tab that was drawn as being dragged
-  // Let go where nothing took it, outside this window (a real drag, not a script's).
-  if (!was || !e.isTrusted || e.dataTransfer.dropEffect !== 'none' || !outside(e.screenX, e.screenY)) return;
+  // Let go where nothing took it (a real drag, not a script's). The main
+  // process sees whether that is this window or another, maybe in front of it.
+  if (!was || !e.isTrusted || e.dataTransfer.dropEffect !== 'none') return;
   if (was.whole) loui.send('group:detach', { group: was.group, x: e.screenX, y: e.screenY });
   else loui.send('tab:detach', { id: was.id, x: e.screenX, y: e.screenY });
 });

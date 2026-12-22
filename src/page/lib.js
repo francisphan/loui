@@ -449,7 +449,8 @@
     const el = deepElementFromPoint(x, y);
     return el ? guardOf(el) : null;
   }
-  function guardFocus({ how }) {
+  // typed: whether it is still the field with that ref.
+  function guardFocus({ how, ref }) {
     let a = document.activeElement;
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     while (a?.tagName === 'IFRAME') {
@@ -458,7 +459,7 @@
       if (!doc) break; // it cannot be read from here: the frame itself is judged (guardOf)
       a = doc.activeElement;
     }
-    return a && a !== document.body ? guardOf(a, how) : null;
+    return a && a !== document.body ? { ...guardOf(a, how), typed: !!ref && a === elOf(ref) } : null;
   }
   const guardPage = () => fieldsIn(document);
 

@@ -311,7 +311,7 @@ async function start(options = {}) {
 
   // owner: who signed in (the key, or one OAuth connector). Only they can use the session.
   async function openSession(owner) {
-    const s = { id: null, owner, label: 'Claude', source: 'claude', device: null, deviceName: '', lastSeen: Date.now(), streams: 0, hadStream: false, calls: 0 };
+    const s = { id: null, owner, label: 'Claude', source: 'claude', device: null, deviceName: '', lastSeen: Date.now(), streams: 0, posts: 0, hadStream: false, calls: 0 };
     s.connector = auth.connector(owner); // the browser asks before a new session first uses it, and remembers "always allow" per connector
     const mcp = new McpServer({ name: 'loui', version }, { instructions: INSTRUCTIONS });
 
@@ -418,7 +418,9 @@ async function start(options = {}) {
   const reaper = setInterval(() => {
     const now = Date.now();
     for (const s of sessions.values()) {
-      if (s.streams > 0) continue;
+      // An open request counts only while a call runs: a cancelled call is
+      // never answered, and its request may stay open for good.
+      if (s.streams > 0 || (s.posts > 0 && s.calls > 0)) continue;
       const quiet = now - s.lastSeen;
       if (s.hadStream ? quiet > graceMs : quiet > idleMs) endSession(s.id);
     }
@@ -500,8 +502,8 @@ async function start(options = {}) {
     }
     s.lastSeen = Date.now();
     // Someone waiting for a call's answer holds the session as an event stream does.
-    s.streams++;
-    res.on('close', () => { s.streams--; s.lastSeen = Date.now(); });
+    s.posts++;
+    res.on('close', () => { s.posts--; s.lastSeen = Date.now(); });
     await s.transport.handleRequest(req, res, req.body);
   });
   app.get('/mcp', signedIn, async (req, res) => {
