@@ -192,10 +192,15 @@ each Loui install and in Claude.
   sight for 15 minutes is unloaded to free its memory, and shown dimmed; it
   loads again, where you left it, when you open it. Restored tabs start
   asleep. Never put to sleep: the tab on screen, tabs playing sound, asking
-  for a permission, downloading or holding unsent form input, sessions' tabs,
-  and sites you keep awake (right-click a tab). Right-click a tab and choose
-  *Sleep this tab now* to do it at once. Change the time in *File › Settings*
+  for a permission, downloading or holding unsent form input or text you
+  typed, sessions' tabs, and sites you keep awake (right-click a tab).
+  Right-click a tab and choose *Sleep this tab now* to do it at once. Change
+  the time in *File › Settings*
   (`"sleepAfterMinutes"` in `settings.json` in the profile; 0 turns it off).
+- **Unsaved changes.** When you leave a page that says it holds some, Loui
+  asks: *Leave this page?* A page that tries to leave by itself, with nobody
+  at it, stays. A session is not asked: it can leave its own page, but not one
+  in a tab you lent it, nor any while you have taken over.
 - **Background speed.** Your tabs out of sight are throttled like in any
   browser. A session's tabs run at full speed while it works in them.
 - **Arranging tabs.** Drag a tab to reorder it, or move the tab on screen

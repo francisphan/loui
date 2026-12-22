@@ -87,6 +87,63 @@ test('a pop-up handed to someone else is cut off from the page that opened it', 
   s.end();
 });
 
+// Opens links.html in a new tab of the user's and clicks things in it; resolves the tabs that opened, in order.
+async function openFrom(ids) {
+  await b.ui('tab:new', b.base + '/links.html');
+  const from = await until(async () => { const t = (await tabs()).find((x) => x.active); return t.title === 'Links' && !t.loading && t; }, 'the page');
+  const opened = [];
+  for (const id of ids) {
+    const before = (await tabs()).map((t) => t.id);
+    await js(from.id, `document.getElementById('${id}').click(); 1`, true);
+    opened.push(await until(async () => (await tabs()).find((t) => !before.includes(t.id) && !t.loading && t.url.startsWith('http')), `the tab from #${id}`));
+  }
+  return { from, opened };
+}
+
+test('closing a tab leaves the tabs opened from its links open, and they can be reopened', async () => {
+  const { from, opened: [plain, rel] } = await openFrom(['plain', 'rel']);
+  await b.ui('tab:select', plain.id);
+  await b.ui('go', b.base + '/index.html?read-on');
+  await until(async () => (await tabs()).find((t) => t.id === plain.id && t.url.endsWith('?read-on') && !t.loading), 'the next page');
+  await b.ui('tab:close', from.id);
+  await sleep(500);
+  assert.deepEqual((await tabs()).filter((t) => [from.id, plain.id, rel.id].includes(t.id)).map((t) => t.id).sort(), [plain.id, rel.id].sort());
+  assert.equal(await js(plain.id, 'document.title'), (await tabs()).find((t) => t.id === plain.id).title, 'its page still answers');
+  await b.ui('tab:close', plain.id);
+  await b.ui('tab:reopen');
+  await until(async () => (await tabs()).find((t) => t.active && t.url.endsWith('?read-on')), 'the closed tab to come back');
+  await b.ui('tab:close', (await tabs()).find((t) => t.active).id);
+  await b.ui('tab:close', rel.id);
+});
+
+test('giving a tab to a session leaves the tabs opened from it with the user', async () => {
+  const s = b.as('gift', 'Claude Code');
+  await s.text('navigate', { url: b.base });
+  const { from, opened: [plain, rel] } = await openFrom(['plain', 'rel']);
+  await b.ui('tab:move', { id: from.id, group: 'gift' });
+  await until(async () => (await tabs()).find((t) => t.id === from.id && t.group === 'gift' && !t.loading), 'the hand-over');
+  await sleep(500);
+  for (const t of [plain, rel]) assert.equal((await tabs()).find((x) => x.id === t.id)?.group, 'you');
+  assert.equal(await js(rel.id, 'String(window.opener)'), 'null', 'and cut off from it');
+  for (const t of [plain, rel]) await b.ui('tab:close', t.id);
+  s.end();
+});
+
+test('two pop-ups whose opener has closed are cut off from each other when one is given away', async () => {
+  const s = b.as('sibling', 'Claude Code');
+  await s.text('navigate', { url: b.base });
+  const { from, opened: [one, two] } = await openFrom(['one', 'two']);
+  await js(one.id, "window.sister = window.open('', 'two'); 1", true); // found by its name
+  assert.match(await js(one.id, 'window.sister.location.href'), /\?two$/, 'joined to begin with');
+  await b.ui('tab:close', from.id);
+  await b.ui('tab:move', { id: one.id, group: 'sibling' });
+  await until(async () => (await tabs()).find((t) => t.id === one.id && t.group === 'sibling' && !t.loading), 'the hand-over');
+  assert.equal(await js(one.id, 'typeof window.sister'), 'undefined', 'a page of its own');
+  assert.ok((await tabs()).some((t) => t.id === two.id), 'the other stays');
+  await b.ui('tab:close', two.id);
+  s.end();
+});
+
 test('a page is not offered the federated sign-in Loui has no screen for', async () => {
   const t = (await tabs()).find((x) => x.active);
   assert.equal(await js(t.id, 'typeof IdentityCredential'), 'undefined');

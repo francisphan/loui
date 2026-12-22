@@ -67,3 +67,20 @@ webFrame.executeJavaScript(`(() => {
       ? Promise.reject(new DOMException('Not available in this browser.', 'NotAllowedError')) : create.apply(this, arguments);
   };
 })()`).catch(() => {});
+
+// Text the user types is told of (only that there is some), so that the tab
+// is not put to sleep with it (sleep.js). Looked at again as the page goes out
+// of sight: by then it may have been sent, or deleted.
+const typed = new Set(); // the fields and editors typed in
+const holding = (el) => el.isConnected && !!(String(el.value ?? el.textContent).trim() || el.querySelector('img'));
+window.addEventListener('input', (e) => {
+  const el = e.composedPath()[0]; // the field itself, also inside a web component
+  if (!e.isTrusted || el.matches('select, input:is([type=checkbox], [type=radio], [type=range], [type=color])')) return;
+  typed.add(el);
+  ipcRenderer.send('tab:typed', true);
+}, true);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !typed.size) return;
+  for (const el of typed) if (!holding(el)) typed.delete(el);
+  ipcRenderer.send('tab:typed', typed.size > 0);
+});

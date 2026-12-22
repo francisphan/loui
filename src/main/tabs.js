@@ -100,6 +100,9 @@ class Tabs extends EventEmitter {
     // Set by main.js: opens a window ({ private, blank }) and returns it, for
     // when one has to exist (a session's group with no window left to go to).
     this.openWindow = null;
+    // Set by main.js: asks the user whether to leave a tab's page and lose its
+    // unsaved changes, and returns whether to (see mayLeave()).
+    this.askLeave = null;
     this.list = [];
     // busy/status/paused describe the Claude session working in the group.
     this.groups = [{ id: YOU, label: 'You', source: null, current: null, busy: 0, status: '', paused: false }];
@@ -291,6 +294,7 @@ class Tabs extends EventEmitter {
       // in (a private tab lent to a session sits in a normal window).
       window: w, ses: opener ? opener.ses : w.ses, private: opener ? opener.private : w.private,
       openerId: opener?.id || null, // the tab whose page opened this one (a pop-up)
+      family: opener?.family, // shared by pages that may hold each other (see sever())
       openedFrom: after?.id || null, // the tab whose menu opened this one
     };
     // A pop-up sits beside the tab that opened it.
@@ -340,7 +344,15 @@ class Tabs extends EventEmitter {
     // An adopted page is loaded by Chromium, for the page that opened it; the
     // agent it should carry is settled first (identity.js).
     if (adopt) this.emit('adopted', tab, url);
-    else if (history) wc.navigationHistory.restore(history).catch(() => wc.isDestroyed() || wc.loadURL(toUrl(url || '')).catch(() => {}));
+    else if (history) {
+      // Also fails when the page could not be loaded (errorpage.js shows that)
+      // or the user went elsewhere meanwhile. The history is in place then, and
+      // only without it is the address opened by itself.
+      wc.navigationHistory.restore(history).catch(() => {
+        if (wc.isDestroyed() || wc.navigationHistory.getAllEntries().length) return;
+        wc.loadURL(toUrl(url || (history.entries[history.index] || history.entries[0])?.url || '')).catch(() => {});
+      });
+    }
     else wc.loadURL(toUrl(url || '')).catch(() => {});
     this.emit('change');
   }
@@ -359,7 +371,7 @@ class Tabs extends EventEmitter {
   // title, icon and history stay. A tab on screen never sleeps. sleep.js
   // decides which tabs may.
   sleep(tab) {
-    // Not while a page it opened is still open: that page would go with it (a sign-in, half done).
+    // Not while a page it opened is still open: that page may yet report back to it (a sign-in, half done).
     if (this.list.some((t) => t.openerId === tab.id && t.wc)) return;
     if (!tab || tab.asleep || this.onScreen(tab) || !tab.wc || tab.wc.isDestroyed()) return false;
     const nav = tab.wc.navigationHistory;
@@ -393,6 +405,7 @@ class Tabs extends EventEmitter {
     tab.wc = wc;
     tab.audible = false;
     tab.throttled = true; // as the view is made; rest() changes it
+    if (!adopt) tab.family = {}; // a page of its own, that no other holds
     if (tab.device) wc.setUserAgent(tab.device.mobile ? MOBILE_UA : tab.ses.getUserAgent());
     const changed = () => this.emit('change');
 
@@ -414,6 +427,7 @@ class Tabs extends EventEmitter {
       tab.favicon = null;
       tab.icon = null;
       tab.iconUrl = null;
+      tab.pageAt = Date.now(); // see mayLeave()
       tab.actedAt = 0; // an action on the page left does not let the new one open tabs
       tab.pointer = null;
       tab.history = null; // the page keeps its own history from here (see wake())
@@ -476,6 +490,7 @@ class Tabs extends EventEmitter {
       const show = this.onScreen(tab) && disposition !== 'background-tab';
       return {
         action: 'allow',
+        outlivesOpener: true, // a tab like any other: closing the one it was opened from leaves it open
         overrideBrowserWindowOptions: { webPreferences: this.pagePreferences(tab.ses) },
         createWindow: (options) => {
           const opened = this.create(to, { group: tab.group, window: tab.window, show, adopt: options.webContents, opener: tab });
@@ -504,6 +519,8 @@ class Tabs extends EventEmitter {
       this.close(tab.id);
       if (back && this.list.includes(from)) { this.select(from.id); from.wc?.focus(); }
     });
+    // The page asks not to be left (beforeunload). Unanswered, Electron keeps it, without a word.
+    wc.on('will-prevent-unload', (e) => { if (this.mayLeave(tab)) e.preventDefault(); });
     wc.on('context-menu', (_e, p) => this.contextMenu(tab, p));
     wc.on('audio-state-changed', (e) => { tab.audible = !!e.audible; this.rest(tab); });
     // A page asking for the whole screen (a video's full-screen button) gets
@@ -545,6 +562,37 @@ class Tabs extends EventEmitter {
   // (byUser), within ms. Downloads and hand-overs to the other browser ask this.
   recent(tab, ms = OPEN_WITHIN) {
     return Date.now() - Math.max(tab.actedAt || 0, tab.loadedAt || 0) <= ms;
+  }
+
+  // The user used one of Loui's own controls that leaves the tab's page or
+  // loads it again: Back, Reload, reader view, a device size. Returns the tab.
+  steered(tab) {
+    if (tab) tab.steeredAt = Date.now();
+    return tab;
+  }
+
+  // Whether a page with unsaved changes may be left. A session is not held up
+  // by a question: it may leave its own page while it works in it, and until
+  // the user has done something there, but not one the user lent it. It is
+  // told which (tab.unsaved, see run() in actions.js). Any other page is the
+  // user's to leave, and they are asked, but only just after they did
+  // something, once for each time, and in the tab on screen: the question
+  // holds up all of Loui, sessions included, so it is never asked for what a
+  // page does by itself while nobody may be there. Such a page is kept.
+  mayLeave(tab) {
+    const g = this.group(tab.group);
+    const acted = Math.max(tab.userAt || 0, tab.loadedAt || 0, tab.steeredAt || 0);
+    if (g.id !== YOU && !g.paused && (g.busy > 0 || (!tab.lent && acted <= (tab.pageAt || 0)))) {
+      tab.unsaved = tab.lent ? 'kept' : 'left';
+      return !tab.lent;
+    }
+    let leave = false;
+    if (this.onScreen(tab) && acted > (tab.askedAt || 0) && Date.now() - acted <= OPEN_WITHIN) {
+      leave = !!this.askLeave?.(tab);
+      tab.askedAt = Date.now();
+    }
+    if (!leave) tab.unsaved = 'kept'; // the Claude panel may be the one that asked
+    return leave;
   }
 
   // Whether a page may open a tab now: within OPEN_WITHIN of an action in the
@@ -954,7 +1002,8 @@ class Tabs extends EventEmitter {
   // and the pop-up it opened hold each other (window.opener, the handle
   // window.open returned) and could drive one another across the line. So
   // the tab gets a new page of its own for the same address and history.
-  // Pop-ups it opened itself close with its old page.
+  // Pages opened from the same one can hold each other too, also once that
+  // one has closed, hence tab.family.
   kin(tab) {
     return this.list.filter((t) => t !== tab && (t.openerId === tab.id || t.id === tab.openerId));
   }
@@ -962,7 +1011,7 @@ class Tabs extends EventEmitter {
     const kin = this.kin(tab);
     tab.openerId = null;
     for (const t of kin) if (t.openerId === tab.id) t.openerId = null;
-    if (!kin.some((t) => t.wc) || !tab.wc || tab.wc.isDestroyed()) return;
+    if (!tab.wc || tab.wc.isDestroyed() || !this.list.some((t) => t !== tab && t.wc && t.family === tab.family)) return;
     const nav = tab.wc.navigationHistory;
     const entries = nav.getAllEntries();
     const history = entries.length ? { entries, index: nav.getActiveIndex() } : null;
@@ -1211,9 +1260,9 @@ class Tabs extends EventEmitter {
       rule();
     }
     items.push(
-      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Reload', click: () => wc.reload() },
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => { this.steered(tab); wc.navigationHistory.goBack(); } },
+      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => { this.steered(tab); wc.navigationHistory.goForward(); } },
+      { label: 'Reload', click: () => { this.steered(tab); wc.reload(); } },
       { type: 'separator' },
       // The page as its address serves it, through the downloads list like any other file.
       ...(/^https?:/i.test(tab.url) ? [{ label: mine ? 'Save page as…' : 'Save page', click: () => { tab.saveAs = mine; wc.downloadURL(tab.url); } }] : []),
@@ -1266,7 +1315,7 @@ class Tabs extends EventEmitter {
     const g = this.group(tab.group);
     const more = [];
     this.emit('tab-menu', tab, more); // other modules add their items (sleep.js, brave.js, pip.js)
-    const reload = { label: 'Reload', click: () => (tab.asleep ? this.wake(tab) : tab.wc.reload()) };
+    const reload = { label: 'Reload', click: () => (tab.asleep ? this.wake(tab) : this.steered(tab).wc.reload()) };
     const parts = [];
     if (tab.group === YOU) {
       const mine = this.in(YOU).filter((t) => t.window === w);

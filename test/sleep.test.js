@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { launch } = require('./drive');
@@ -93,6 +94,92 @@ test('a tab with form input the user has not sent stays awake', async () => {
   await until(() => tab(clean.id), (t) => t.asleep);
   assert.equal((await tab(form.id)).asleep, false, 'the half-filled form is still there');
   assert.equal(await b.ui('tab:js', { id: form.id, code: 'document.querySelector("[name=who]").value' }), 'half-typed');
+});
+
+test('text typed in a controlled field, a rich-text editor or a web component keeps the tab awake', async () => {
+  const other = await onScreen();
+  const typed = [];
+  for (const find of ['document.getElementById("controlled")', 'document.getElementById("editor")', 'document.getElementById("host").shadowRoot.firstChild']) {
+    const t = await open(`${b.base}/drafts.html?${typed.length}`);
+    await b.ui('tab:js', { id: t.id, code: `${find}.focus()` });
+    for (const type of ['keyDown', 'char', 'keyUp']) await b.ui('tab:key', { id: t.id, type, key: 'h' });
+    await until(() => b.ui('tab:js', { id: t.id, code: `${find}.value ?? ${find}.textContent` }), (v) => v === 'h');
+    await b.ui('tab:js', { id: t.id, code: 'document.getElementById("away").focus()' });
+    typed.push({ id: t.id, find });
+  }
+  // One whose text was sent: its field is empty again.
+  const sent = await open(`${b.base}/drafts.html?sent`);
+  await b.ui('tab:js', { id: sent.id, code: 'document.getElementById("controlled").focus()' });
+  for (const type of ['keyDown', 'char', 'keyUp']) await b.ui('tab:key', { id: sent.id, type, key: 'h' });
+  await until(() => b.ui('tab:js', { id: sent.id, code: 'document.getElementById("controlled").value' }), (v) => v === 'h');
+  await b.ui('tab:js', { id: sent.id, code: 'const f = document.getElementById("controlled"); f.value = f.defaultValue = ""; f.blur()' });
+  await b.ui('tab:select', other.id);
+  await until(() => tab(sent.id), (t) => t.asleep, 20000);
+  await pause(3000);
+  for (const { id, find } of typed) assert.equal((await tab(id)).asleep, false, `awake for ${find}`);
+  // Gone to another page, the tab may sleep like any other.
+  await b.ui('tab:select', typed[0].id);
+  await b.ui('go', b.base + '/second.html?done');
+  await until(() => tab(typed[0].id), (t) => t.url.endsWith('?done') && !t.loading);
+  await b.ui('tab:select', other.id);
+  await until(() => tab(typed[0].id), (t) => t.asleep, 20000);
+  for (const { id } of typed) await b.ui('tab:close', id);
+  await b.ui('tab:close', sent.id);
+});
+
+test('text left behind on another site, or in a frame that is gone, does not keep the tab awake', async () => {
+  const other = await onScreen();
+  const elsewhere = b.base.replace('127.0.0.1', 'localhost'); // another site, so another process
+  const press = async (id) => { for (const type of ['keyDown', 'char', 'keyUp']) await b.ui('tab:key', { id, type, key: 'h' }); };
+  const waiting = [];
+  const away = await open(`${b.base}/drafts.html?site`);
+  await b.ui('tab:js', { id: away.id, code: 'document.getElementById("controlled").focus()' });
+  await press(away.id);
+  await until(() => b.ui('tab:js', { id: away.id, code: 'document.getElementById("controlled").value' }), (v) => v === 'h');
+  await b.ui('go', elsewhere + '/second.html?left');
+  await until(() => tab(away.id), (t) => t.url.endsWith('?left') && !t.loading);
+  waiting.push(away.id);
+  const to = (url) => `document.querySelector("iframe").src = "${url}"; 1`;
+  for (const [name, code] of [['kept', '1'], ['removed', 'document.querySelector("iframe").remove(); 1'], ['same', to('/second.html')], ['cross', to(elsewhere + '/second.html')]]) {
+    const t = await open(`${b.base}/second.html?${name}`);
+    await b.ui('tab:js', { id: t.id, code: 'new Promise((r) => { const f = document.createElement("iframe"); f.onload = () => r(1); f.src = "/drafts.html"; document.body.append(f); })' });
+    await b.ui('tab:js', { id: t.id, code: 'const w = document.querySelector("iframe").contentWindow; w.focus(); w.document.getElementById("controlled").focus()' });
+    await press(t.id);
+    await until(() => b.ui('frame:js', { id: t.id, match: 'drafts', code: 'document.getElementById("controlled").value' }), (v) => v === 'h');
+    await b.ui('tab:js', { id: t.id, code });
+    waiting.push(t.id);
+    await pause(500);
+  }
+  await b.ui('tab:select', other.id);
+  const [kept] = waiting.splice(1, 1);
+  await until(async () => (await b.state()).tabs.filter((t) => waiting.includes(t.id) && !t.asleep).map((t) => t.url), (left) => !left.length, 20000);
+  assert.equal((await tab(kept)).asleep, false, 'the frame with the text is still there');
+  for (const id of [...waiting, kept]) await b.ui('tab:close', id);
+});
+
+test('an address entered while a woken tab is still loading is the one that opens', async (t) => {
+  const seen = [];
+  let hold = false;
+  const slow = http.createServer((req, res) => {
+    seen.push(req.url);
+    if (hold && req.url === '/slow') return; // never answered
+    res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(`<title>${req.url}</title>`);
+  });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  t.after(() => { slow.closeAllConnections(); slow.close(); });
+  const at = `http://127.0.0.1:${slow.address().port}`;
+  const other = await onScreen();
+  const woken = await open(at + '/slow');
+  await b.ui('tab:select', other.id);
+  assert.equal(await b.ui('tab:sleep', woken.id), true);
+  hold = true;
+  seen.length = 0;
+  await b.ui('tab:select', woken.id);
+  await until(() => seen, (s) => s.includes('/slow'));
+  await b.ui('go', at + '/typed');
+  await until(() => tab(woken.id), (x) => x.url === at + '/typed' && x.title === '/typed' && !x.loading, 5000);
+  assert.equal(seen.filter((u) => u === '/slow').length, 1, 'the old address is not asked for again');
+  await b.ui('tab:close', woken.id);
 });
 
 test('Claude\'s tabs never sleep, and Claude can still click, type and capture in them', async () => {

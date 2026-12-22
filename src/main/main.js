@@ -13,7 +13,7 @@
 // private window an in-memory session; neither exists until the user opens one.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, nativeTheme, screen, clipboard, dialog } = require('electron');
 const paths = require('../shared/paths');
 const { Tabs, PRESETS, toUrl, YOU, onStart } = require('./tabs');
 const { createSessions } = require('./sessions');
@@ -445,6 +445,7 @@ function start() {
   // Tabs' icons, for the window chrome's <img> (tabs.icon): bytes held in memory, never from the web.
   session.defaultSession.protocol.handle('loui-icon', (request) => tabs.iconResponse(request.url));
   tabs.openWindow = openWindow;
+  tabs.askLeave = askLeave;
   const first = openWindow({ blank: false });
   shields = createShields({ ses: userSes, tabs, home: paths.home, changed: pushState }); // after Tabs: the relay guard is asked first
   brave = createBrave({ tabs, settings, save: saveSettings, changed: pushState });
@@ -695,9 +696,9 @@ const handlers = {
   },
   'tabs:layout': (choice) => setTabStrip(choice),
   go: (input) => { went = true; tabs.byUser(active())?.wc.loadURL(toUrl(input)).catch(() => {}); active()?.wc.focus(); },
-  back: () => active()?.wc.navigationHistory.goBack(),
-  forward: () => active()?.wc.navigationHistory.goForward(),
-  reload: () => { const wc = active()?.wc; if (wc?.isLoading()) wc.stop(); else wc?.reload(); },
+  back: () => tabs.steered(active())?.wc.navigationHistory.goBack(),
+  forward: () => tabs.steered(active())?.wc.navigationHistory.goForward(),
+  reload: () => { const wc = tabs.steered(active())?.wc; if (wc?.isLoading()) wc.stop(); else wc?.reload(); },
   devtools: () => active()?.wc.toggleDevTools(),
   'pick:start': () => { const tab = active(); if (tab && !(tab.private && tab.group === YOU)) actions.picker.start(tab); },
   'pick:cancel': () => actions.picker.cancel(),
@@ -719,7 +720,7 @@ const handlers = {
   'group:end': (id) => { const w = tabs.group(id)?.window; if (w) tabs.as(w, () => send('group:end', id)); },
   'pip:open': (id) => pip.open(id), // watch a session in a small window
   'device:menu': () => deviceMenu(),
-  'device:reset': () => { const tab = active(); if (tab?.wc && tab.device) tabs.setDevice(tab, null); }, // back to the full window
+  'device:reset': () => { const tab = active(); if (tab?.wc && tab.device) tabs.setDevice(tabs.steered(tab), null); }, // back to the full window
   'relay:set': (settings) => link.configure(settings),
   // Where Loui cannot install it (Linux with nothing to ask for a password): Settings has the command.
   'update:install': () => (updater.state()?.manual ? settingsWindow.open('about') : updater.install()),
@@ -807,6 +808,17 @@ const describeWindows = () => tabs.windows.map((w) => ({
   groups: tabs.groups.filter((g) => g.id !== YOU && g.window === w).map((g) => g.id),
 }));
 const windowById = (id) => tabs.windows.find((w) => w.id === id) || null;
+
+// Whether to leave a page that holds unsaved changes (tabs.mayLeave()). Chromium
+// waits for the answer there and then, so this cannot be a strip in the window.
+const leaving = { answer: false, asked: [] }; // LOUI_TEST: the answer given, and the tabs asked about
+function askLeave(tab) {
+  if (process.env.LOUI_TEST) { leaving.asked.push(tab.id); return leaving.answer; }
+  return dialog.showMessageBoxSync(tab.window.win, {
+    type: 'question', message: 'Leave this page?', detail: 'Changes you made may not be saved.',
+    buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, noLink: true,
+  }) === 0;
+}
 
 // Lets the test suite do what only the window chrome can (allow a hand-over,
 // take over a group) and read the window's state. Off unless LOUI_TEST is set.
@@ -916,6 +928,8 @@ async function testHook({ ui, arg }) {
     if (wc) Object.getPrototypeOf(wc).sendInputEvent.call(wc, { type: arg.type, keyCode: arg.key, modifiers: arg.modifiers || [] });
     return 'ok';
   }
+  // The answer to "Leave this page?" from here on; returns the tabs it was asked about since the last call.
+  if (ui === 'leave:answer') { leaving.answer = arg; return leaving.asked.splice(0); }
   if (ui === 'tab:sleep') return sleep.sleepNow(arg); // as "Sleep this tab now" in the tab menu
   // Runs a script in any tab's page, which the tools only allow in a session's own tabs.
   // acted: as if the user had just clicked or typed in the tab (a page may then open a tab).
@@ -1106,7 +1120,7 @@ function buttonMenu() {
 // The sizes a tab's page can be shown at: the full window, or a device's.
 function deviceItems(tab) {
   const item = (label, device, checked) => ({
-    label, type: 'radio', checked, click: () => tabs.setDevice(tab, device),
+    label, type: 'radio', checked, click: () => tabs.setDevice(tabs.steered(tab), device),
   });
   return [
     item('Full window', null, !tab.device),
@@ -1223,9 +1237,9 @@ function appMenu() {
     {
       label: 'View',
       submenu: [
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => active()?.wc.reload() },
-        also('F5', () => active()?.wc.reload()),
-        { label: 'Reload without the cache', accelerator: 'CmdOrCtrl+Shift+R', click: () => active()?.wc.reloadIgnoringCache() },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => tabs.steered(active())?.wc.reload() },
+        also('F5', () => tabs.steered(active())?.wc.reload()),
+        { label: 'Reload without the cache', accelerator: 'CmdOrCtrl+Shift+R', click: () => tabs.steered(active())?.wc.reloadIgnoringCache() },
         { type: 'separator' },
         { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', click: () => zoom(0.1) },
         { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.1) },

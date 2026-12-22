@@ -10,6 +10,7 @@
 // settings.json:
 //   "sleepAfterMinutes": 15     0 turns sleeping off
 //   "keepAwake": ["host", …]    sites never put to sleep (the tab menu adds them)
+const { ipcMain } = require('electron');
 const { YOU } = require('./tabs');
 
 const DEFAULT_MINUTES = 15;
@@ -53,6 +54,17 @@ function createSleep({ tabs, ses, settings, save, permissions }) {
   });
   attach(ses);
 
+  // Frames holding text the user typed, as tab-preload.js tells: a page's own
+  // idea of what a field started with (EDITED) may follow the typing (React).
+  const typed = new WeakMap(); // webContents -> Set of its frames
+  ipcMain.on('tab:typed', (e, holds) => {
+    const frame = e.senderFrame?.frameToken;
+    if (!frame) return;
+    if (!typed.has(e.sender)) typed.set(e.sender, new Set());
+    typed.get(e.sender)[holds ? 'add' : 'delete'](frame);
+  });
+  tabs.on('created', ({ wc }) => wc.on('did-navigate', () => typed.delete(wc)));
+
   // What can be told without asking the page. Asked by the user (the tab
   // menu), only these apply.
   function mayRest(tab) {
@@ -66,6 +78,8 @@ function createSleep({ tabs, ses, settings, save, permissions }) {
   // not answer within two seconds is left awake, to be safe.
   async function edited(tab) {
     const frames = tab.wc.mainFrame.framesInSubtree;
+    // Only frames still there: one that is gone may have told of its text last thing.
+    if (frames.some((f) => typed.get(tab.wc)?.has(f.frameToken))) return true;
     const asks = frames.map((f) => f.executeJavaScript(EDITED).catch(() => false));
     const late = new Promise((r) => setTimeout(() => r([true]), 2000));
     return (await Promise.race([Promise.all(asks), late])).some(Boolean);
