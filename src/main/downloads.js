@@ -151,8 +151,14 @@ function createDownloads({ ses, tabs, home, changed }) {
     save();
     changed();
     // A tab a link opened only to fetch this file has nothing to show: it closes.
-    if (tab?.openerId && /^(about:blank)?$/.test(wc.getURL()) && !wc.navigationHistory.canGoBack()) {
-      setImmediate(() => { if (tab.wc === wc && tabs.list.includes(tab)) tabs.closeToOpener(tab); });
+    // One its opener wrote a page into has no address either, so the page itself
+    // is looked at; one that holds anything, or cannot be read, stays.
+    const blank = () => /^(about:blank)?$/.test(wc.getURL()) && !wc.navigationHistory.canGoBack();
+    if (tab?.openerId && blank()) {
+      wc.mainFrame.executeJavaScript('document.documentElement.outerHTML').then((html) => {
+        if (html !== '<html><head></head><body></body></html>') return;
+        if (tab.wc === wc && tabs.list.includes(tab) && blank()) tabs.closeToOpener(tab);
+      }).catch(() => {});
     }
   });
   attach(ses);

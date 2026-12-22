@@ -830,7 +830,7 @@ async function testHook({ ui, arg }) {
   if (ui === 'windows') return describeWindows();
   if (ui === 'window:new') return openWindow({ private: !!arg?.private }).id;
   if (ui === 'window:focus') { tabs.focus(windowById(arg)); return 'ok'; }
-  if (ui === 'window:bounds') { windowById(arg.id).win.setBounds(arg); return 'ok'; }
+  if (ui === 'window:place') { windowById(arg.id).win.setBounds(arg); return 'ok'; }
   if (ui === 'window:close') { windowById(arg)?.win.close(); return 'ok'; }
   if (ui === 'tab:to-window') { tabs.toWindow(arg.id, windowById(arg.window)); return 'ok'; }
   if (ui === 'group:to-window') { tabs.groupToWindow(arg.group, windowById(arg.window)); return 'ok'; }

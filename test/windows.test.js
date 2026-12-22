@@ -104,7 +104,7 @@ test('a tab moves to another window, and to a new one', async () => {
 test('a tab let go where windows overlap goes to the one in front', async () => {
   const three = await b.ui('window:new');
   const at = { x: 400, y: 300 };
-  for (const id of [one, two, three]) await b.ui('window:bounds', { id, x: 80, y: 30, width: 900, height: 700 });
+  for (const id of [one, two, three]) await b.ui('window:place', { id, x: 80, y: 30, width: 900, height: 700 });
   await from(two, 'tab:new', b.base + '/second.html?dragged');
   const { id } = await tabIn(two);
   const holds = async (w) => (await win(w)).tabs.includes(id);

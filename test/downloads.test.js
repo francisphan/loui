@@ -201,6 +201,24 @@ test('a link that opens a new tab only to download a file leaves no empty tab, a
   await new Promise((r) => setTimeout(r, 300));
   assert.ok((await tabs()).some((t) => t.id === pop.id), 'its page is still there to read');
   await b.ui('tab:close', pop.id);
+
+  // So does one its opener wrote, which has no address of its own.
+  for (const [name, fill] of [
+    ['written.csv', 'p.document.write(html); p.document.close()'],
+    ['built.csv', 'p.document.body.innerHTML = html'],
+  ]) {
+    const before = (await tabs()).map((t) => t.id);
+    const html = `<textarea>notes</textarea><a href="${url}/file/${name}">Download CSV</a>`;
+    await b.ui('tab:js', { id: opener, acted: true, code: `{ const html = ${JSON.stringify(html)}; const p = window.open(''); ${fill}; } 1` });
+    let report;
+    for (let i = 0; i < 50 && !report; i++) { await new Promise((r) => setTimeout(r, 100)); report = (await tabs()).find((t) => !before.includes(t.id)); }
+    await b.ui('tab:js', { id: report.id, acted: true, code: `document.querySelector('textarea').value = 'typed'; document.querySelector('a').click(); 1` });
+    await finished(name);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok((await tabs()).some((t) => t.id === report.id), `${name}: the page is still there`);
+    assert.equal(await b.ui('tab:js', { id: report.id, code: `document.querySelector('textarea').value` }), 'typed');
+    await b.ui('tab:close', report.id);
+  }
   await b.ui('tab:close', other.id);
 });
 
