@@ -226,6 +226,42 @@ test('"Download anyway" fetches a file the page made itself while its page is op
   assert.ok(!fs.existsSync(path.join(files, 'made-later.txt')));
 });
 
+test('when the chosen folder cannot be used, a download goes to the usual one and its row says so', async (t) => {
+  const chosen = (dir) => b.ui('settings:folder', dir); // as Change… in Settings does
+  t.after(() => chosen(files));
+  const detail = (name) => b.ui('chrome:eval', `[...document.querySelectorAll('#downloads-list .download')].find((x) => x.querySelector('.name').textContent === '${name}')?.querySelector('.detail').textContent || ''`);
+  const says = async (name, words) => {
+    let now;
+    for (let i = 0; i < 50; i++) {
+      now = await detail(name);
+      if (now.includes(words)) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.fail(`the row says "${now}"`);
+  };
+  // It cannot be made: what should be a folder on the way is a file.
+  fs.writeFileSync(path.join(home, 'not-a-folder'), '');
+  const gone = path.join(home, 'not-a-folder', 'usb');
+  await chosen(gone);
+  await b.ui('go', `${url}/file/moved.txt`);
+  await finished('moved.txt');
+  assert.ok(fs.existsSync(path.join(files, 'moved.txt')));
+  await says('moved.txt', `The folder ${gone} can't be used`);
+  // It is there, but nothing may be written in it. (Windows has no such folders, and root may write anywhere.)
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    const locked = path.join(home, 'locked');
+    fs.mkdirSync(locked, { mode: 0o500 });
+    await chosen(locked);
+    await b.ui('go', `${url}/file/locked.txt`);
+    await finished('locked.txt');
+    await says('locked.txt', `The folder ${locked} can't be used`);
+  }
+  await chosen(files);
+  await b.ui('go', `${url}/file/back.txt`);
+  await finished('back.txt');
+  assert.doesNotMatch(await detail('back.txt'), /can't be used/);
+});
+
 test('finished downloads can be cleared from the list, and the files stay', async () => {
   const before = await listed();
   assert.ok(before.length >= 4);

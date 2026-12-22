@@ -66,7 +66,19 @@ function createDownloads({ ses, tabs, home, changed }) {
   }
   const origin = new Map(); // id -> the session a private window's download came from, to try it again there
 
-  const folder = () => chosen || process.env.LOUI_DOWNLOADS || app.getPath('downloads');
+  const usual = () => process.env.LOUI_DOWNLOADS || app.getPath('downloads');
+  const folder = () => chosen || usual();
+  // Whether files can be saved in a folder, which is made if it is not there.
+  // The one the user chose may be on a drive that is not plugged in now.
+  const usable = (dir) => {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   // A private window's downloads are listed while it is open, never written
   // down; nor are blocked ones, which belong to a tab as it is now.
   const save = () => {
@@ -97,8 +109,8 @@ function createDownloads({ ses, tabs, home, changed }) {
       }
       return;
     }
-    const dir = folder();
-    fs.mkdirSync(dir, { recursive: true });
+    const missed = usable(folder()) ? null : folder(); // the row in the list names it
+    const dir = missed && usable(usual()) ? usual() : folder();
     const taken = new Set(items.filter((d) => running.has(d.id)).map((d) => d.file));
     const file = freePath(dir, name, taken);
     // A session's download never pops up a dialog: the user did not start it.
@@ -110,7 +122,7 @@ function createDownloads({ ses, tabs, home, changed }) {
 
     const d = {
       id: ++seq, name: path.basename(file), file, url: item.getURL(), by: g ? g.label : null,
-      private: priv,
+      private: priv, missed: missed || undefined,
       state: 'progressing', received: 0, total: item.getTotalBytes(), at: Date.now(),
     };
     items.unshift(d);
@@ -222,7 +234,7 @@ function createDownloads({ ses, tabs, home, changed }) {
     ask,
     items: items.filter((d) => !!d.private === !!tabs.window()?.private).slice(0, KEEP).map((d) => ({
       id: d.id, name: d.name, by: d.by, state: d.state, received: d.received, total: d.total, gone: !!d.gone, live: running.has(d.id),
-      runs: RUNS.test(d.file || d.name || ''), lost: !!d.lost,
+      runs: RUNS.test(d.file || d.name || ''), lost: !!d.lost, missed: d.missed || '',
     })),
   });
 

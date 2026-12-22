@@ -152,6 +152,53 @@ test('device emulation changes the viewport, and clicks still land', async () =>
   assert.ok(page);
 });
 
+test("an emulated device's zoom is its tab's alone: other tabs on the site keep theirs, and it gets the site's back", async () => {
+  await b.ui('go', b.base + '/second.html');
+  let mine;
+  for (let i = 0; i < 100 && !mine; i++) {
+    mine = (await b.state()).tabs.find((t) => t.active && !t.loading && t.url.endsWith('/second.html'))?.id;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const ratio = (id) => b.ui('tab:js', { id, code: 'devicePixelRatio' });
+  const becomes = async (id, want) => {
+    let now;
+    for (let i = 0; i < 50; i++) {
+      now = await ratio(id);
+      if (Math.abs(now - want) < 0.01) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.fail(`tab ${id} is at ${now}, not ${want}`);
+  };
+  await b.ui('menu:button', { in: 'Zoom', click: 'Zoom in' }); // the user's own zoom for the site
+  await becomes(mine, 1.1);
+  const s = b.as('zoomer');
+  await s.text('navigate', { url: b.base + '/' });
+  const theirs = (await b.state()).tabs.find((t) => t.group === 'zoomer').id;
+  await becomes(theirs, 1.1);
+  assert.match(await s.text('set_viewport', { preset: 'ipad' }), /820x1180/);
+  assert.ok(await ratio(theirs) < 1);
+  assert.equal(Math.round(await ratio(mine) * 100), 110, "the user's tab, meanwhile");
+  // Still so on another page, and on another host (which has no zoom of its own).
+  await s.text('navigate', { url: b.base + '/second.html' });
+  assert.equal(await s.text('evaluate', { code: 'innerWidth' }), '820');
+  await s.text('navigate', { url: b.base.replace('127.0.0.1', 'localhost') + '/' });
+  assert.equal(await s.text('evaluate', { code: 'innerWidth' }), '820');
+  await s.text('set_viewport', { preset: 'desktop' });
+  await becomes(theirs, 1);
+  await s.text('set_viewport', { preset: 'ipad' });
+  await s.text('navigate', { url: b.base + '/' });
+  await s.text('set_viewport', { preset: 'desktop' });
+  await becomes(theirs, 1.1);
+  // A session that ends with a device set leaves nothing behind.
+  await s.text('set_viewport', { preset: 'ipad' });
+  s.end();
+  for (let i = 0; i < 50 && (await b.state()).tabs.some((t) => t.id === theirs); i++) await new Promise((r) => setTimeout(r, 100));
+  await b.ui('go', b.base + '/');
+  await becomes(mine, 1.1);
+  await b.ui('menu:button', { in: 'Zoom', click: 'Reset zoom' });
+  await becomes(mine, 1);
+});
+
 test('only web pages can be opened', async () => {
   await assert.rejects(b.text('navigate', { url: 'file:///etc/passwd' }), /Only http and https/);
 });

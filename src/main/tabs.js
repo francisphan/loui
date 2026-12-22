@@ -9,10 +9,12 @@
 //
 // One more condition, found by experiment: a page only renders and takes
 // clicks if its view was in sight while the page loaded. So while a background
-// tab is loading it "peeks": it sits on top, shifted so that a single column
-// of pixels shows at the right edge of the page area, and it is tucked back
-// underneath when the load is done. Its size never changes, so the page
-// cannot tell. A tab moved to another window peeks there the same way.
+// tab is loading it "peeks": it sits on top, shifted so that a single row of
+// pixels shows at the bottom of the page area, and it is tucked back
+// underneath when the load is done. (Downwards because the page area ends
+// where the window does; to its right there can be the Claude panel.) Its
+// size never changes, so the page cannot tell. A tab moved to another window
+// peeks there the same way.
 //
 // Speed and memory. A covered view still counts as visible, so Chromium never
 // throttles it. The user's own background tabs are therefore hidden as well
@@ -1081,8 +1083,8 @@ class Tabs extends EventEmitter {
     const a = w.area;
     if (a.width < 1 || a.height < 1 || !tab.view) return;
     const d = tab.device;
-    const peekX = a.x + a.width - 1;
-    if (!d) return tab.view.setBounds(tab.peeking ? { ...a, x: peekX } : a);
+    const peekY = a.y + a.height - 1;
+    if (!d) return tab.view.setBounds(tab.peeking ? { ...a, y: peekY } : a);
     // The page sees (view pixels / zoom), rounded down, as its size. Pick
     // whole view pixels and a zoom so that comes out exactly d.width by
     // d.height: the zoom makes the width exact, and a width is chosen for
@@ -1095,10 +1097,11 @@ class Tabs extends EventEmitter {
       if (height / zoom < d.height + 1 - 1e-9 || width <= 1) break;
     }
     tab.view.setBounds({
-      x: tab.peeking ? peekX : a.x + Math.round((a.width - width) / 2),
-      y: a.y + Math.round((a.height - height) / 2),
+      x: a.x + Math.round((a.width - width) / 2),
+      y: tab.peeking ? peekY : a.y + Math.round((a.height - height) / 2),
       width, height,
     });
+    tab.wc.setZoomMode('isolated'); // this tab's alone: Chromium otherwise zooms every tab on the site
     tab.wc.setZoomFactor(zoom);
   }
 
@@ -1107,7 +1110,12 @@ class Tabs extends EventEmitter {
     const d = typeof device === 'string' ? PRESETS[device] : device;
     const wasMobile = !!tab.device?.mobile;
     tab.device = d || null;
-    if (!d) tab.wc.setZoomFactor(1);
+    if (!d) {
+      // Back to the zoom kept for the site. A site with none is given the one the tab has, hence 1 first.
+      tab.wc.setZoomFactor(1);
+      tab.wc.setZoomMode('default');
+      this.emit('undeviced', tab);
+    }
     tab.wc.setUserAgent(d?.mobile ? MOBILE_UA : tab.ses.getUserAgent());
     this.place(tab);
     // The user agent only changes what the server sends on the next load.

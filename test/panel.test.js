@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { launch } = require('./drive');
@@ -100,4 +101,30 @@ test('arrow keys move the edge, and a double-click puts back the usual width', a
     { type: 'mouseDown', ...grip, clickCount: 2 }, { type: 'mouseUp', ...grip, clickCount: 2 }]);
   await until(look, (l) => l.panel === 372);
   await until(saved, (w) => w === undefined);
+});
+
+test('a tab loading in the background shows one row of pixels at the bottom, and never lies over the panel or a full-screen page', async () => {
+  // Pages that never finish arriving: their tabs peek until the test lets go.
+  const slow = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.write('<body style="background:red">'); });
+  const url = await new Promise((r) => slow.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${slow.address().port}/`)));
+  const s = b.as('peeker');
+  const loading = async (path) => {
+    const before = new Set((await b.state()).tabs.map((t) => t.id));
+    s.call('tabs', { action: 'new', url: url + path }).catch(() => {});
+    const tab = await until(async () => (await b.state()).tabs.find((t) => !before.has(t.id)), (t) => t);
+    return () => until(() => b.ui('tab:place', tab.id), (p) => p.peeking);
+  };
+  try {
+    const stage = await chrome(`(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }; })()`);
+    const { view, window } = await (await loading('one'))();
+    assert.deepEqual(view, { ...stage, y: window.height - 1 });
+    // F11: the page on screen has the whole window, and the area below moves with it.
+    await b.ui('menu:key', 'F11');
+    const full = await loading('two');
+    await until(full, (p) => p.view.y === p.window.height - 1);
+  } finally {
+    s.end();
+    slow.closeAllConnections();
+    slow.close();
+  }
 });

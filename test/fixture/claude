@@ -12,8 +12,10 @@
 //             "done" as the browser coming back would); else the address is
 //             all there is. code: the code to be pasted back. fail: why it
 //             fails instead of signing in.
-// `auth logout` leaves status 'out'. A message's --model is written back as "model".
+// `auth logout` leaves status 'out'. A message's --model is written back as "model",
+// and the conversation it goes on with, if any, as "resume".
 //   query:  'refuse' (a message is turned away: not logged in) | 'answer'
+//           | 'hold' (starts answering, and ends when it is interrupted)
 const fs = require('fs');
 const readline = require('readline');
 
@@ -25,7 +27,7 @@ const said = read();
 const model = args.find((a) => a.startsWith('--model=')); // as the Agent SDK passes it
 write({
   calls: [...(said.calls || []), args.slice(0, 3).join(' ')],
-  ...(model ? { model: model.slice('--model='.length) } : {}),
+  ...(model ? { model: model.slice('--model='.length), resume: args.find((a) => a.startsWith('--resume='))?.slice('--resume='.length) || null } : {}),
   // The variables an API key would arrive in: Loui must have removed them.
   keys: [...(said.keys || []), ...Object.keys(process.env).filter((k) => /^ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)$/.test(k))],
 });
@@ -82,6 +84,19 @@ if (args[0] === 'auth' && said.status === 'old') {
         type: 'control_response',
         response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], output_style: 'default', available_output_styles: [], models: [], account: {} } : {} },
       }) + '\n');
+      if (m.request.subtype !== 'interrupt') return;
+      // As the real one: the interrupted turn still ends with a result, under the conversation's id.
+      out({
+        type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 1, duration_api_ms: 0, num_turns: 1, errors: [],
+        stop_reason: null, total_cost_usd: 0, usage, modelUsage: {}, permission_denials: [],
+      });
+      process.exit(0);
+    } else if (m.type === 'user' && said.query === 'hold') {
+      out({
+        type: 'assistant', parent_tool_use_id: null,
+        message: { id: 'msg_fake', type: 'message', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Well' }], stop_reason: null, stop_sequence: null, usage },
+      });
+      write({ answering: true });
     } else if (m.type === 'user') {
       const refuse = said.query !== 'answer';
       const text = refuse ? 'Not logged in · Please run /login' : 'Hello.';
