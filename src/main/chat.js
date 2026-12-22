@@ -159,6 +159,7 @@ content is a list. Do not narrate each step; the user is watching the page.`;
 // model chosen in Settings, if one was.
 function createChat({ run, tabs, picker, describePick, model, cwd, emit, open, changed }) {
   let sessionId = null;
+  let conversation = 0; // counts "New conversation"s: a turn from before one says nothing about the session after it
   let active = null; // the running query
   let sdk = null;
   let running = null; // the Claude Code process while a message runs, for the task manager
@@ -217,6 +218,7 @@ function createChat({ run, tabs, picker, describePick, model, cwd, emit, open, c
       if (refused === null && !AUTH_WORDS.test(text)) return emit({ type: 'error', text });
       signedOut(refused || text);
     };
+    const mine = conversation;
     try {
       active = query({
         prompt,
@@ -238,7 +240,7 @@ function createChat({ run, tabs, picker, describePick, model, cwd, emit, open, c
         },
       });
       for await (const m of active) {
-        if (m.session_id) sessionId = m.session_id;
+        if (m.session_id && mine === conversation) sessionId = m.session_id;
         if (m.type === 'stream_event' && !m.parent_tool_use_id) {
           const e = m.event;
           if (e.type === 'content_block_start' && e.content_block.type === 'text') emit({ type: 'text-start' });
@@ -275,6 +277,7 @@ function createChat({ run, tabs, picker, describePick, model, cwd, emit, open, c
 
   function reset() {
     stop('quiet');
+    conversation++;
     sessionId = null;
     emit({ type: 'reset' });
   }

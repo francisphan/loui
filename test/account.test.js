@@ -345,6 +345,23 @@ test('the model chosen in Settings is the one the next message asks for', async 
   await b.ui('chat:reset');
 });
 
+test('"New conversation" during a reply starts a new one: the next message does not go on with the old', async () => {
+  tell({ status: 'subscription', query: 'hold' });
+  await check('ready');
+  // As above: a message is sent until it is taken.
+  const asked = async (text, change) => {
+    tell({ model: null, resume: null, answering: false, ...change });
+    await until(async () => { await b.ui('chat:send', { text }); await pause(300); return fake().model; }, 'the message to reach Claude Code');
+    return fake().resume;
+  };
+  assert.equal(await asked('Something to forget'), null);
+  await until(() => fake().answering, 'the answer to begin');
+  await b.ui('chat:reset');
+  assert.equal(await asked('Something new', { query: 'answer' }), null, 'it does not know the old conversation');
+  assert.ok(await asked('And more', { query: 'answer' }), 'the new conversation goes on');
+  await b.ui('chat:reset');
+});
+
 test('a Claude session cannot start a sign-in, see one, or read its address or code', async () => {
   const url = page();
   tell({ status: 'out', login: { url, browser: false, code: CODE } });
