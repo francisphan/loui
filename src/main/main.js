@@ -440,6 +440,7 @@ function start() {
   identity.attach(userSes);
   attachSpelling(userSes);
   tabs.on('created', (tab) => tab.wc.on('did-navigate', (_e, to) => applyZoom(tab, to))); // also when a sleeping tab wakes
+  tabs.on('undeviced', (tab) => applyZoom(tab)); // back to the full window
   createQuiet({ tabs });
   // Tabs' icons, for the window chrome's <img> (tabs.icon): bytes held in memory, never from the web.
   session.defaultSession.protocol.handle('loui-icon', (request) => tabs.iconResponse(request.url));

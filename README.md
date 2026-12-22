@@ -1262,8 +1262,8 @@ Two things in `tabs.js` and `main.js` were found by experiment and are easy to
 break:
 
 - Clicks and screenshots only work on a tab whose view was in sight while its
-  page loaded. Background tabs therefore "peek" (one pixel column at the edge
-  of the page area) during a load and are tucked underneath afterwards.
+  page loaded. Background tabs therefore "peek" (one row of pixels at the
+  bottom of the page area) during a load and are tucked underneath afterwards.
 - A window covered by other windows stops rendering unless the three
   command-line switches at the top of `main.js` are set.
 
