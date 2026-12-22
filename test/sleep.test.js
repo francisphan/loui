@@ -127,6 +127,36 @@ test('text typed in a controlled field, a rich-text editor or a web component ke
   await b.ui('tab:close', sent.id);
 });
 
+test('text left behind on another site, or in a frame that is gone, does not keep the tab awake', async () => {
+  const other = await onScreen();
+  const elsewhere = b.base.replace('127.0.0.1', 'localhost'); // another site, so another process
+  const press = async (id) => { for (const type of ['keyDown', 'char', 'keyUp']) await b.ui('tab:key', { id, type, key: 'h' }); };
+  const waiting = [];
+  const away = await open(`${b.base}/drafts.html?site`);
+  await b.ui('tab:js', { id: away.id, code: 'document.getElementById("controlled").focus()' });
+  await press(away.id);
+  await until(() => b.ui('tab:js', { id: away.id, code: 'document.getElementById("controlled").value' }), (v) => v === 'h');
+  await b.ui('go', elsewhere + '/second.html?left');
+  await until(() => tab(away.id), (t) => t.url.endsWith('?left') && !t.loading);
+  waiting.push(away.id);
+  const to = (url) => `document.querySelector("iframe").src = "${url}"; 1`;
+  for (const [name, code] of [['kept', '1'], ['removed', 'document.querySelector("iframe").remove(); 1'], ['same', to('/second.html')], ['cross', to(elsewhere + '/second.html')]]) {
+    const t = await open(`${b.base}/second.html?${name}`);
+    await b.ui('tab:js', { id: t.id, code: 'new Promise((r) => { const f = document.createElement("iframe"); f.onload = () => r(1); f.src = "/drafts.html"; document.body.append(f); })' });
+    await b.ui('tab:js', { id: t.id, code: 'const w = document.querySelector("iframe").contentWindow; w.focus(); w.document.getElementById("controlled").focus()' });
+    await press(t.id);
+    await until(() => b.ui('frame:js', { id: t.id, match: 'drafts', code: 'document.getElementById("controlled").value' }), (v) => v === 'h');
+    await b.ui('tab:js', { id: t.id, code });
+    waiting.push(t.id);
+    await pause(500);
+  }
+  await b.ui('tab:select', other.id);
+  const [kept] = waiting.splice(1, 1);
+  await until(async () => (await b.state()).tabs.filter((t) => waiting.includes(t.id) && !t.asleep).map((t) => t.url), (left) => !left.length, 20000);
+  assert.equal((await tab(kept)).asleep, false, 'the frame with the text is still there');
+  for (const id of [...waiting, kept]) await b.ui('tab:close', id);
+});
+
 test('an address entered while a woken tab is still loading is the one that opens', async (t) => {
   const seen = [];
   let hold = false;

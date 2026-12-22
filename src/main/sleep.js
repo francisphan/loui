@@ -77,8 +77,9 @@ function createSleep({ tabs, ses, settings, save, permissions }) {
   // Whether the page (or any frame in it) holds form input. A page that does
   // not answer within two seconds is left awake, to be safe.
   async function edited(tab) {
-    if (typed.get(tab.wc)?.size) return true;
     const frames = tab.wc.mainFrame.framesInSubtree;
+    // Only frames still there: one that is gone may have told of its text last thing.
+    if (frames.some((f) => typed.get(tab.wc)?.has(f.frameToken))) return true;
     const asks = frames.map((f) => f.executeJavaScript(EDITED).catch(() => false));
     const late = new Promise((r) => setTimeout(() => r([true]), 2000));
     return (await Promise.race([Promise.all(asks), late])).some(Boolean);

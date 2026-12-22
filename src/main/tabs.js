@@ -347,7 +347,7 @@ class Tabs extends EventEmitter {
       // or the user went elsewhere meanwhile. The history is in place then, and
       // only without it is the address opened by itself.
       wc.navigationHistory.restore(history).catch(() => {
-        if (wc.isDestroyed() || wc.navigationHistory.length()) return;
+        if (wc.isDestroyed() || wc.navigationHistory.getAllEntries().length) return;
         wc.loadURL(toUrl(url || (history.entries[history.index] || history.entries[0])?.url || '')).catch(() => {});
       });
     }
@@ -425,6 +425,7 @@ class Tabs extends EventEmitter {
       tab.favicon = null;
       tab.icon = null;
       tab.iconUrl = null;
+      tab.pageAt = Date.now(); // see mayLeave()
       tab.actedAt = 0; // an action on the page left does not let the new one open tabs
       tab.pointer = null;
       tab.history = null; // the page keeps its own history from here (see wake())
@@ -561,19 +562,35 @@ class Tabs extends EventEmitter {
     return Date.now() - Math.max(tab.actedAt || 0, tab.loadedAt || 0) <= ms;
   }
 
-  // Whether a page with unsaved changes may be left. The user is asked, in a
-  // tab of theirs that is on screen (the question holds up all of Loui, so not
-  // for what a page out of sight does by itself). A session at work is not
-  // held up by a question: it may leave its own page, but not one the user
-  // lent it, and is told which (tab.unsaved, see run() in actions.js).
+  // The user used one of Loui's own controls that leaves the tab's page or
+  // loads it again: Back, Reload, reader view, a device size. Returns the tab.
+  steered(tab) {
+    if (tab) tab.steeredAt = Date.now();
+    return tab;
+  }
+
+  // Whether a page with unsaved changes may be left. A session is not held up
+  // by a question: it may leave its own page while it works in it, and until
+  // the user has done something there, but not one the user lent it. It is
+  // told which (tab.unsaved, see run() in actions.js). Any other page is the
+  // user's to leave, and they are asked, but only just after they did
+  // something, once for each time, and in the tab on screen: the question
+  // holds up all of Loui, sessions included, so it is never asked for what a
+  // page does by itself while nobody may be there. Such a page is kept.
   mayLeave(tab) {
-    if (tab.group === YOU || (tab.lent && !this.group(tab.group).busy)) {
-      const leave = this.onScreen(tab) && !!this.askLeave?.(tab);
-      if (!leave) tab.unsaved = 'kept'; // the Claude panel may be the one that asked
-      return leave;
+    const g = this.group(tab.group);
+    const acted = Math.max(tab.userAt || 0, tab.loadedAt || 0, tab.steeredAt || 0);
+    if (g.id !== YOU && !g.paused && (g.busy > 0 || (!tab.lent && acted <= (tab.pageAt || 0)))) {
+      tab.unsaved = tab.lent ? 'kept' : 'left';
+      return !tab.lent;
     }
-    tab.unsaved = tab.lent ? 'kept' : 'left';
-    return !tab.lent;
+    let leave = false;
+    if (this.onScreen(tab) && acted > (tab.askedAt || 0) && Date.now() - acted <= OPEN_WITHIN) {
+      leave = !!this.askLeave?.(tab);
+      tab.askedAt = Date.now();
+    }
+    if (!leave) tab.unsaved = 'kept'; // the Claude panel may be the one that asked
+    return leave;
   }
 
   // Whether a page may open a tab now: within OPEN_WITHIN of an action in the
@@ -1235,9 +1252,9 @@ class Tabs extends EventEmitter {
       rule();
     }
     items.push(
-      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Reload', click: () => wc.reload() },
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => { this.steered(tab); wc.navigationHistory.goBack(); } },
+      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => { this.steered(tab); wc.navigationHistory.goForward(); } },
+      { label: 'Reload', click: () => { this.steered(tab); wc.reload(); } },
       { type: 'separator' },
       // The page as its address serves it, through the downloads list like any other file.
       ...(/^https?:/i.test(tab.url) ? [{ label: mine ? 'Save page as…' : 'Save page', click: () => { tab.saveAs = mine; wc.downloadURL(tab.url); } }] : []),
@@ -1290,7 +1307,7 @@ class Tabs extends EventEmitter {
     const g = this.group(tab.group);
     const more = [];
     this.emit('tab-menu', tab, more); // other modules add their items (sleep.js, brave.js, pip.js)
-    const reload = { label: 'Reload', click: () => (tab.asleep ? this.wake(tab) : tab.wc.reload()) };
+    const reload = { label: 'Reload', click: () => (tab.asleep ? this.wake(tab) : this.steered(tab).wc.reload()) };
     const parts = [];
     if (tab.group === YOU) {
       const mine = this.in(YOU).filter((t) => t.window === w);

@@ -227,7 +227,7 @@ function createShields({ ses, tabs, home, changed }) {
       fs.writeFileSync(sitesFile, JSON.stringify({ off: [...off].sort() }, null, 2));
     }
     // The page on screen reloads, so that what was blocked loads, or the other way round.
-    if (tab?.wc && siteOf(tab.wc.getURL()) === site) tab.wc.reload();
+    if (tab?.wc && siteOf(tab.wc.getURL()) === site) tabs.steered(tab).wc.reload();
     changed();
   }
 

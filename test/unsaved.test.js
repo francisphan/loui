@@ -55,11 +55,54 @@ test('a page out of sight stays as it is, without a question', async () => {
   assert.deepEqual(await b.ui('leave:answer', false), []);
 });
 
-test('the Claude panel is told when the user chose to stay', async () => {
+test('a page on screen that leaves by itself is kept without a question once the user has done nothing for a while', async () => {
   const id = await unsaved();
-  await assert.rejects(b.ui('panel', { tool: 'navigate', args: { url: b.base + '/second.html' } }), /did not leave.*unsaved changes/);
+  const leave = () => b.ui('tab:js', { id, code: 'location.href = "/second.html"; 1' });
+  await leave();
+  await pause(500);
+  await leave(); // and again: one question for one thing the user did
+  await pause(500);
+  assert.deepEqual(await b.ui('leave:answer', true), [id], 'just after a key');
+  await pause(5500);
+  await leave();
+  await pause(1000);
   assert.equal(await value(id), 'x');
+  assert.deepEqual(await b.ui('leave:answer', true), [], 'nobody may be there to answer');
+  // Loui's own controls count as the user doing something.
+  await b.ui('reload');
+  await until(async () => (await value(id)) === '' && !(await tab(id)).loading, 'the page to load again');
   assert.deepEqual(await b.ui('leave:answer', false), [id]);
+});
+
+test('the Claude panel is told when the page was kept, whether the user chose to stay or was not asked', async () => {
+  const id = await unsaved();
+  const away = { tool: 'navigate', args: { url: b.base + '/second.html' } };
+  await assert.rejects(b.ui('panel', away), /did not leave.*unsaved changes/);
+  assert.equal(await value(id), 'x');
+  assert.deepEqual(await b.ui('leave:answer', true), [id]);
+  await pause(5500);
+  await assert.rejects(b.ui('panel', away), /did not leave.*unsaved changes/);
+  assert.equal(await value(id), 'x');
+  assert.deepEqual(await b.ui('leave:answer', false), []);
+});
+
+test('a tool that worked is not reported as failed because a page was kept meanwhile', async () => {
+  const words = (content) => content.map((c) => c.text || '').join('\n');
+  const evaluate = (script) => b.ui('panel', { tool: 'evaluate', args: { code: script } }).then(words);
+  const behind = await unsaved();
+  await b.ui('tab:new', b.base);
+  await until(async () => (await b.state()).tabs.find((t) => t.active && t.id !== behind && !t.loading), 'the other tab');
+  await b.ui('tab:js', { id: behind, code: 'setTimeout(() => { location.href = "/second.html"; }, 500); 1' });
+  const wait = 'await new Promise((r) => setTimeout(r, 1500)); return "worked"';
+  const other = await evaluate(wait);
+  assert.match(other, /worked/);
+  assert.doesNotMatch(other, /did not leave/, "another tab's page is not the tool's doing");
+  assert.equal(await value(behind), 'x');
+  await b.ui('tab:select', behind);
+  const own = await evaluate('location.href = "/second.html"; ' + wait);
+  assert.match(own, /did not leave/);
+  assert.match(own, /worked/);
+  await b.ui('leave:answer', false);
 });
 
 test("a session leaves its own page without a question, and is told", async () => {
@@ -89,5 +132,36 @@ test("a session cannot leave the user's unsaved changes in a tab lent to it, and
   await b.ui('go', b.base + '/second.html');
   await until(async () => (await tab(id)).title === 'Second', 'the address');
   assert.deepEqual(await b.ui('leave:answer', false), [id]);
+  s.end();
+});
+
+test("the user is asked about what they typed in a session's own tab they took over", async () => {
+  const s = b.as('taken', 'Claude Code');
+  await s.text('navigate', { url: b.base + '/unsaved.html' });
+  const { id } = (await b.state()).tabs.find((t) => t.group === 'taken');
+  await b.ui('tab:select', id);
+  await b.ui('pause', { group: 'taken', on: true });
+  await write(id);
+  await b.ui('go', b.base + '/second.html');
+  await pause(1000);
+  assert.equal(await value(id), 'x');
+  assert.deepEqual(await b.ui('leave:answer', false), [id]);
+  // Let go on, the session is between two calls: the text is still the user's.
+  await b.ui('pause', { group: 'taken', on: false });
+  await b.ui('go', b.base + '/second.html');
+  await pause(1000);
+  assert.equal(await value(id), 'x');
+  assert.deepEqual(await b.ui('leave:answer', false), [id]);
+  s.end();
+});
+
+test("a session's own page that leaves between two calls, with only the session's text in it, is not held up", async () => {
+  const s = b.as('late', 'Claude Code');
+  const page = await s.text('navigate', { url: b.base + '/unsaved.html' });
+  await s.text('type', { ref: /textbox "Note" \[(e\d+)\]/.exec(page)[1], text: 'draft' });
+  const { id } = (await b.state()).tabs.find((t) => t.group === 'late');
+  await b.ui('tab:js', { id, code: 'location.href = "/second.html"; 1' });
+  await until(async () => (await tab(id)).title === 'Second', 'the page to leave');
+  assert.deepEqual(await b.ui('leave:answer', false), []);
   s.end();
 });

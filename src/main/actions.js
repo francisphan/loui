@@ -791,10 +791,15 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
         ? held(c, tab).catch(() => '') : '');
       const late = await seen(current);
       // Whether a page with unsaved changes was left or kept meanwhile (tabs.mayLeave()).
+      // Only in the tab the tool works in: the panel's group is all of the user's tabs.
       for (const t of tabs.in(session.group)) t.unsaved = null;
       const unsaved = () => {
-        const now = tabs.in(session.group).map((t) => t.unsaved);
-        if (now.includes('kept')) throw new Error("The tab did not leave its page: the page holds unsaved changes of the user's. Ask them, or use another tab.");
+        const now = [current, tabs.current(session.group)].map((t) => t?.unsaved);
+        if (now.includes('kept')) {
+          const kept = "The tab did not leave its page: the page holds unsaved changes of the user's. Ask them, or use another tab.";
+          if (name === 'navigate' || name === 'history') throw new Error(kept);
+          return kept; // what the tool did is done, and must not be taken for a failure and done again
+        }
         return now.includes('left') ? 'The page that was left held unsaved changes, which are gone.' : '';
       };
       // The Claude panel works in the user's own tabs: when it last did, for

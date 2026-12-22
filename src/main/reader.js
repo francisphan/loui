@@ -305,7 +305,7 @@ function createReader({ tabs, ses, settings, save, changed }) {
     return true;
   }
 
-  const toggle = (tab = tabs.active()) => (reading.has(tab?.wc) ? leave(tab) : open(tab));
+  const toggle = (tab = tabs.active()) => (reading.has(tabs.steered(tab)?.wc) ? leave(tab) : open(tab));
 
   function setPref(query) {
     const p = prefs();

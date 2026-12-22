@@ -695,9 +695,9 @@ const handlers = {
   },
   'tabs:layout': (choice) => setTabStrip(choice),
   go: (input) => { went = true; tabs.byUser(active())?.wc.loadURL(toUrl(input)).catch(() => {}); active()?.wc.focus(); },
-  back: () => active()?.wc.navigationHistory.goBack(),
-  forward: () => active()?.wc.navigationHistory.goForward(),
-  reload: () => { const wc = active()?.wc; if (wc?.isLoading()) wc.stop(); else wc?.reload(); },
+  back: () => tabs.steered(active())?.wc.navigationHistory.goBack(),
+  forward: () => tabs.steered(active())?.wc.navigationHistory.goForward(),
+  reload: () => { const wc = tabs.steered(active())?.wc; if (wc?.isLoading()) wc.stop(); else wc?.reload(); },
   devtools: () => active()?.wc.toggleDevTools(),
   'pick:start': () => { const tab = active(); if (tab && !(tab.private && tab.group === YOU)) actions.picker.start(tab); },
   'pick:cancel': () => actions.picker.cancel(),
@@ -719,7 +719,7 @@ const handlers = {
   'group:end': (id) => { const w = tabs.group(id)?.window; if (w) tabs.as(w, () => send('group:end', id)); },
   'pip:open': (id) => pip.open(id), // watch a session in a small window
   'device:menu': () => deviceMenu(),
-  'device:reset': () => { const tab = active(); if (tab?.wc && tab.device) tabs.setDevice(tab, null); }, // back to the full window
+  'device:reset': () => { const tab = active(); if (tab?.wc && tab.device) tabs.setDevice(tabs.steered(tab), null); }, // back to the full window
   'relay:set': (settings) => link.configure(settings),
   // Where Loui cannot install it (Linux with nothing to ask for a password): Settings has the command.
   'update:install': () => (updater.state()?.manual ? settingsWindow.open('about') : updater.install()),
@@ -1119,7 +1119,7 @@ function buttonMenu() {
 // The sizes a tab's page can be shown at: the full window, or a device's.
 function deviceItems(tab) {
   const item = (label, device, checked) => ({
-    label, type: 'radio', checked, click: () => tabs.setDevice(tab, device),
+    label, type: 'radio', checked, click: () => tabs.setDevice(tabs.steered(tab), device),
   });
   return [
     item('Full window', null, !tab.device),
@@ -1236,9 +1236,9 @@ function appMenu() {
     {
       label: 'View',
       submenu: [
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => active()?.wc.reload() },
-        also('F5', () => active()?.wc.reload()),
-        { label: 'Reload without the cache', accelerator: 'CmdOrCtrl+Shift+R', click: () => active()?.wc.reloadIgnoringCache() },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => tabs.steered(active())?.wc.reload() },
+        also('F5', () => tabs.steered(active())?.wc.reload()),
+        { label: 'Reload without the cache', accelerator: 'CmdOrCtrl+Shift+R', click: () => tabs.steered(active())?.wc.reloadIgnoringCache() },
         { type: 'separator' },
         { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', click: () => zoom(0.1) },
         { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.1) },
