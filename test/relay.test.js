@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const WebSocket = require('ws');
@@ -98,6 +99,18 @@ test('a message that is not what the relay expects closes that connection, and t
   await until(() => relay.devices.has('odd'), 'the stand-in to sign in');
   ws.send('null');
   await until(() => !relay.devices.has('odd'), 'the stand-in to be dropped');
+  assert.equal((await fetch(relay.url + '/healthz')).status, 200);
+});
+
+test('a WebSocket request for an address that does not parse is refused, and the relay carries on', async () => {
+  for (const [target, host] of [['//', 'evil'], ['//', new URL(relay.url).host], ['http://', 'evil'], ['/elsewhere', new URL(relay.url).host]]) {
+    const socket = net.connect(new URL(relay.url).port, '127.0.0.1');
+    socket.on('error', () => {});
+    const closed = new Promise((resolve) => socket.on('close', resolve));
+    socket.resume();
+    socket.write(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n\r\n`);
+    await closed;
+  }
   assert.equal((await fetch(relay.url + '/healthz')).status, 200);
 });
 
@@ -202,6 +215,49 @@ test('at the cap, the idlest session nobody is using makes room; the key may hol
     await r.close();
     fs.rmSync(dir, { recursive: true, force: true });
     if (many) { await many.close(); fs.rmSync(many.home, { recursive: true, force: true }); }
+  }
+});
+
+test('a session whose event stream drops is kept while a call is waiting for its answer, and ended if the caller goes too', async () => {
+  const r = await start({ port: 0, home: fs.mkdtempSync(path.join(os.tmpdir(), 'loui-relay-test-')), graceMs: 300 });
+  const headers = { authorization: `Bearer ${r.key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+  const post = (message, id, signal) => fetch(r.url + '/mcp', {
+    method: 'POST', headers: { ...headers, ...(id && { 'mcp-session-id': id }) }, body: JSON.stringify({ jsonrpc: '2.0', ...message }), signal,
+  });
+  const slow = device(r, 'slow'); // answers when the test says so
+  const got = [];
+  slow.on('message', (data) => got.push(JSON.parse(data)));
+  // Opens a session, starts a call, and drops the event stream while it waits.
+  const midCall = async (signal) => {
+    const res = await post({ id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } } });
+    const id = res.headers.get('mcp-session-id');
+    await post({ method: 'notifications/initialized' }, id);
+    const stream = new AbortController();
+    await fetch(r.url + '/mcp', { headers: { ...headers, 'mcp-session-id': id }, signal: stream.signal });
+    const answer = post({ id: 2, method: 'tools/call', params: { name: 'snapshot', arguments: {} } }, id, signal).then((x) => x.text());
+    answer.catch(() => {});
+    await until(() => got.some((m) => m.session?.id === id), 'the call to reach the browser');
+    stream.abort();
+    return { id, answer, call: got.find((m) => m.session?.id === id) };
+  };
+  try {
+    await until(() => r.devices.has('slow'), 'the stand-in to sign in');
+    const one = await midCall();
+    await sleep(1200); // four times the grace period
+    assert.ok(!got.some((m) => m.end), 'the browser was not told to close the group');
+    slow.send(JSON.stringify({ id: one.call.id, content: [{ type: 'text', text: 'here it is' }] }));
+    assert.match(await one.answer, /here it is/);
+    await until(() => got.some((m) => m.end === one.id), 'the session to end once the call is done', 3000);
+
+    // The whole client goes away in the middle of a call: nobody is waiting.
+    const gone = new AbortController();
+    const two = await midCall(gone.signal);
+    gone.abort();
+    await until(() => got.some((m) => m.end === two.id), 'the abandoned session to end', 3000);
+  } finally {
+    slow.terminate();
+    await r.close();
+    fs.rmSync(r.home, { recursive: true, force: true });
   }
 });
 

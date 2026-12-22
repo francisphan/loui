@@ -412,8 +412,9 @@ async function start(options = {}) {
   }
 
   // A session is over when its client says so (DELETE), when its event stream
-  // has been gone for graceMs, or, for clients that never hold a stream, when
-  // nothing has been heard from it for idleMs.
+  // has been gone for graceMs and no call is waiting for its answer, or, for
+  // clients that never hold a stream, when nothing has been heard from it for
+  // idleMs.
   const reaper = setInterval(() => {
     const now = Date.now();
     for (const s of sessions.values()) {
@@ -498,6 +499,9 @@ async function start(options = {}) {
       return;
     }
     s.lastSeen = Date.now();
+    // Someone waiting for a call's answer holds the session as an event stream does.
+    s.streams++;
+    res.on('close', () => { s.streams--; s.lastSeen = Date.now(); });
     await s.transport.handleRequest(req, res, req.body);
   });
   app.get('/mcp', signedIn, async (req, res) => {
@@ -515,7 +519,9 @@ async function start(options = {}) {
   });
 
   server.on('upgrade', (req, socket, head) => {
-    if (new URL(req.url, 'http://x').pathname !== '/device') return socket.destroy();
+    // Compared as text: new URL() throws on some of what may arrive ("//"),
+    // and an error in this listener would stop the relay.
+    if (req.url.split('?')[0] !== '/device') return socket.destroy();
     if (!hosts.has(String(req.headers.host).toLowerCase())) return socket.destroy();
     // A web page's script sends the page's Origin; Loui (link.js) sends none.
     if (req.headers.origin) return socket.destroy();
