@@ -4,15 +4,23 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { launch } = require('./drive');
 
+// Links for other apps reach the system through xdg-open here. This one only
+// writes down what it was given, so no program is ever started.
+const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'loui-bin-'));
+const openedFile = path.join(bin, 'opened');
+fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${openedFile}'\n`, { mode: 0o755 });
+const opened = () => { try { return fs.readFileSync(openedFile, 'utf8').trim().split('\n'); } catch { return []; } };
+
 let b, site;
 test.before(async () => {
-  b = await launch();
+  b = await launch({ PATH: `${bin}:${process.env.PATH}` });
   site = new URL(b.base).host;
 });
-test.after(async () => { await b.close(); });
+test.after(async () => { await b.close(); fs.rmSync(bin, { recursive: true, force: true }); });
 
 const wait = async (what, check, ms = 8000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
@@ -100,6 +108,67 @@ test('screen sharing is asked every time and cannot be remembered', async () => 
   await open('screen');
   await answer(await prompt(), false);
   assert.equal(await result(), 'screen=blocked');
+});
+
+// Opens the asking page and has it follow a link that belongs to another app.
+const openLink = (link) => b.ui('go', `${b.base}/ask.html?&${++visit}&${encodeURIComponent(link)}`);
+
+test('a link to another app is asked about each time, and Allow opens it once', async () => {
+  await openLink('some-app://sign-in?code=1');
+  const p = await prompt();
+  assert.equal(p.site, site);
+  assert.match(p.wants, /^open .*\(a \u201csome-app\u201d link\)$/);
+  assert.equal(p.canRemember, false);
+  assert.deepEqual(opened(), [], 'nothing is opened before the answer');
+  await answer(p, true, true);
+  await wait('the app to be opened', () => opened().length);
+  assert.deepEqual(opened(), ['some-app://sign-in?code=1']);
+  assert.deepEqual((await b.state()).sitePermissions, []);
+  assert.match((await onScreen()).url, /ask\.html/, 'the page is still there');
+
+  await openLink('some-app://sign-in?code=2');
+  await answer(await prompt(), false);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(opened().length, 1, 'a blocked link opens nothing');
+});
+
+test('one Allow opens one link, and a page told no cannot keep asking', async () => {
+  const before = opened().length;
+  await b.ui('go', `${b.base}/ask.html?&${++visit}&${encodeURIComponent('many-app://1')}&repeat`);
+  const p = await prompt();
+  await new Promise((r) => setTimeout(r, 1200)); // the page has followed its link again by now
+  await answer(p, true);
+  await wait('the app to be opened', () => opened().length > before);
+  const again = await wait('the next question', async () => {
+    const q = (await b.state()).permission;
+    return q && q.id !== p.id && q;
+  });
+  assert.equal(opened().length, before + 1, 'the repeats behind the first question opened nothing');
+  await answer(again, false);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal((await b.state()).permission, null, 'not asked again on this page');
+  assert.equal(opened().length, before + 1);
+});
+
+test('links that are never another app\'s, or are dangerous, are refused without a prompt', async () => {
+  const before = opened().length;
+  for (const link of ['search-ms:query=x', 'ms-msdt:/id', 'loui-start://tab', 'file:///etc/passwd']) {
+    await openLink(link);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal((await b.state()).permission, null, link);
+  }
+  assert.equal(opened().length, before);
+});
+
+test('a session\'s tab cannot open another app', async () => {
+  const before = opened().length;
+  const s = b.as('perm-app', 'Claude Code');
+  await s.text('navigate', { url: `${b.base}/ask.html` });
+  await s.text('evaluate', { code: `openApp('some-app://from-a-session')` });
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal((await b.state()).permission, null, 'the user was never asked');
+  assert.equal(opened().length, before);
+  s.end();
 });
 
 test('questions asked together come one at a time, and a stale answer is ignored', async () => {

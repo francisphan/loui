@@ -27,5 +27,11 @@ async function askAll(kinds) {
 }
 const wanted = location.search.slice(1).split('&')[0].split(',').filter((k) => ways[k]);
 if (wanted.length) askAll(wanted);
+// A link to another app, followed as a page's button would. The third part of
+// the query is one to follow as the page loads (?&7&some-app%3Ahello).
+function openApp(url) { location.href = url; }
+const link = location.search.split('&')[2];
+if (link) addEventListener('load', () => openApp(decodeURIComponent(link)));
+if (location.search.endsWith('&repeat')) setInterval(() => openApp(decodeURIComponent(link)), 400);
 </script>
 </body></html>

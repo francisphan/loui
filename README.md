@@ -1233,7 +1233,7 @@ src/main/rpc.js       local control socket, used by the tests (off otherwise; `"
 src/main/chat.js      the Claude panel (Agent SDK), and whether Claude Code is signed in
 src/main/updater.js   updates for installed copies (GitHub Releases)
 src/main/downloads.js downloads: where they are saved, the list, pause and resume
-src/main/permissions.js  camera, microphone, location, notifications, screen: asking and remembering
+src/main/permissions.js  camera, microphone, location, notifications, screen, links to other apps: asking and remembering
 src/main/history.js   history: what the user visits in their own tabs (history.json)
 src/main/suggest.js   address bar suggestions: their sources, and the list in front of the page
 src/main/hints.js     Loui's notes in front of the page: how to leave full screen, a tab's hover card
@@ -1293,7 +1293,10 @@ break:
   the camera, microphone, location, notifications and screen sharing, Loui asks
   you in a strip above the page, naming the site by its address; an answer
   lasts until you leave the page unless you tick *Remember for this site*
-  (screen sharing is asked every time). *View › Site permissions* lists what
+  (screen sharing is asked every time). A link that belongs to another app
+  (`claude://`, `mailto:`) is asked about the same way, every time, and one
+  Allow opens one link; kinds known to be dangerous, such as `search-ms:`, are
+  refused. *View › Site permissions* lists what
   is remembered and forgets it. Tabs in a Claude session's group, including
   tabs you handed over, are refused without asking. Every other permission is
   refused.
