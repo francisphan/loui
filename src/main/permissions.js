@@ -1,11 +1,12 @@
-// Site permissions: camera, microphone, location, notifications and screen
-// sharing. A site in one of the user's tabs asks, and the user answers in the
+// Site permissions: camera, microphone, location, notifications, screen
+// sharing and opening other apps. A site in one of the user's tabs asks, and the user answers in the
 // window chrome (a strip above the page, which no page can draw in or cover).
 // The prompt names the site by its origin only; nothing the page supplies is
-// shown.
+// shown, but for the kind of link ("claude") that would open another app.
 //
 // Tabs in a Claude session's group are refused without a prompt, including
-// tabs the user lent to a session: a session must not get the user's camera.
+// tabs the user lent to a session: a session must not get the user's camera,
+// nor start programs on their computer.
 //
 // An answer lasts until the tab leaves the page, unless the user ticks
 // "Remember for this site"; remembered answers are kept per origin in
@@ -17,12 +18,34 @@ const { YOU } = require('./tabs');
 
 // Granted to any tab without asking.
 const ALWAYS = new Set(['clipboard-sanitized-write', 'fullscreen', 'pointerLock']);
-// Screen sharing is asked every time, as in other browsers.
+// Screen sharing is asked every time, as in other browsers. So is opening
+// another app: what the link tells the app differs each time.
 const REMEMBERED = new Set(['camera', 'microphone', 'geolocation', 'notifications']);
 const NAMES = { camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications' };
 
 // The test suite has no camera or microphone; Chromium's fake ones stand in.
 if (process.env.LOUI_TEST) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+
+// A link that is not a web address belongs to another app (claude://,
+// zoommtg:, mailto:): the kind is "open claude". These are never asked about:
+// addresses that are not another app's, and ones whose Windows programs have
+// been used to attack people from a web page.
+const NEVER_OPEN = new Set([
+  'http', 'https', 'ws', 'wss', 'file', 'data', 'blob', 'about', 'javascript', 'vbscript', 'filesystem', 'view-source',
+  'chrome', 'chrome-extension', 'devtools', 'afp', 'smb', 'disk', 'disks', 'hcp', 'ie.http', 'mk', 'ms-help', 'nntp',
+  'res', 'shell', 'vnd.ms.radio', 'search', 'search-ms', 'ms-search', 'ms-msdt', 'ms-officecmd', 'ms-appinstaller',
+  'ms-cxh', 'ms-cxh-full',
+]);
+const OPEN = 'open ';
+const opens = (kind) => kind.startsWith(OPEN);
+function openKind(url) {
+  let scheme;
+  try { scheme = new URL(url).protocol.slice(0, -1).toLowerCase(); } catch { return null; }
+  if (NEVER_OPEN.has(scheme) || scheme.startsWith('loui') || !/^[a-z][a-z0-9+.-]{0,39}$/.test(scheme)) return null;
+  return OPEN + scheme;
+}
+// Kinds asked about again each time the user has said yes.
+const askedAgain = (kind) => kind === 'screen' || opens(kind);
 
 // What a request asks for, as kinds the user answers for.
 function kindsOf(permission, details) {
@@ -31,6 +54,7 @@ function kindsOf(permission, details) {
     return [types.includes('video') && 'camera', types.includes('audio') && 'microphone'].filter(Boolean);
   }
   if (permission === 'display-capture') return ['screen'];
+  if (permission === 'openExternal') return [openKind(details?.externalURL)].filter(Boolean);
   if (permission === 'geolocation' || permission === 'notifications') return [permission];
   return [];
 }
@@ -38,6 +62,13 @@ function kindsOf(permission, details) {
 // "meet.google.com wants to …"
 function wants(kinds) {
   if (kinds.includes('screen')) return 'see your whole screen';
+  if (opens(kinds[0])) {
+    const scheme = kinds[0].slice(OPEN.length);
+    // The app's name as this computer knows it, when it does.
+    let name = '';
+    try { name = app.getApplicationNameForProtocol(`${scheme}://`); } catch {}
+    return name ? `open ${name} (a \u201c${scheme}\u201d link)` : `open another app (a \u201c${scheme}\u201d link)`;
+  }
   if (kinds.includes('camera') && kinds.includes('microphone')) return 'use your camera and microphone';
   return {
     camera: 'use your camera', microphone: 'use your microphone',
@@ -104,7 +135,8 @@ function createPermissions({ ses, tabs, home, changed }) {
     if (!ask.length) return allow(true);
     // The same question already waiting is answered once, for every caller.
     const same = pending.find((p) => p.tabId === tab.id && p.origin === origin && p.kinds.join() === ask.join());
-    if (same) return void same.waiters.push(allow);
+    // One yes opens one link, though: a second to the same app is dropped.
+    if (same) return void (opens(ask[0]) ? callback(false) : same.waiters.push(allow));
     pending.push({ id: ++seq, tabId: tab.id, origin, top: originOf(tab.wc.getURL()), kinds: ask, waiters: [allow] });
     changed();
   }
@@ -145,8 +177,8 @@ function createPermissions({ ses, tabs, home, changed }) {
     const ok = !!allow && yours(tab);
     if (tab) {
       if (!visit.has(tab.id)) visit.set(tab.id, new Map());
-      // Screen sharing is asked again next time, unless the user said no.
-      for (const k of p.kinds) if (k !== 'screen' || !ok) visit.get(tab.id).set(`${p.origin} ${k}`, ok);
+      // Screen sharing and other apps are asked again next time, unless the user said no.
+      for (const k of p.kinds) if (!askedAgain(k) || !ok) visit.get(tab.id).set(`${p.origin} ${k}`, ok);
     }
     // A private window's answers last only while its page is open: nothing is written down.
     if (remember && !tab?.private && p.kinds.every((k) => REMEMBERED.has(k))) {
@@ -166,7 +198,9 @@ function createPermissions({ ses, tabs, home, changed }) {
   }
 
   // A tab that navigates or closes drops its questions and this page's answers.
-  tabs.on('leaving', (tab) => {
+  // A link to another app starts like a navigation but leaves the page where it is.
+  tabs.on('leaving', (tab, to) => {
+    if (to && openKind(to)) return;
     visit.delete(tab.id);
     screen.delete(tab.id);
     for (const p of pending.filter((q) => q.tabId === tab.id)) settle(p, false);

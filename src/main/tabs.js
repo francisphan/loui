@@ -424,7 +424,7 @@ class Tabs extends EventEmitter {
     wc.on('did-start-navigation', (e) => {
       if (e.isSameDocument) return;
       this.peek(tab); // frames within the page get new renderers too
-      if (e.isMainFrame) this.emit('leaving', tab);
+      if (e.isMainFrame) this.emit('leaving', tab, e.url);
     });
     wc.on('did-navigate', (_e, to) => {
       tab.url = to;
