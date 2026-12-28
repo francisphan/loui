@@ -116,7 +116,9 @@ test('a tab loading in the background shows one row of pixels at the bottom, and
   };
   try {
     const stage = await chrome(`(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }; })()`);
-    const { view, window } = await (await loading('one'))();
+    const one = await loading('one');
+    // The panel only just got its usual width back: the page's place follows a frame later.
+    const { view, window } = await until(one, (p) => p.view.width === stage.width);
     assert.deepEqual(view, { ...stage, y: window.height - 1 });
     // F11: the page on screen has the whole window, and the area below moves with it.
     await b.ui('menu:key', 'F11');
