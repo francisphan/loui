@@ -533,6 +533,44 @@ test("Claude's connector signs in with OAuth, approved with the relay key", asyn
   await s.transport.terminateSession();
 });
 
+// claude.ai signs in with a client secret, which the SDK would end after 30 days.
+test("a connector's client secret does not run out, also one from before 0.6.17", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'loui-relay-test-'));
+  const callback = 'https://claude.ai/api/mcp/auth_callback';
+  let r = await start({ port: 0, home });
+  try {
+    const registered = await (await fetch(r.url + '/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Claude', redirect_uris: [callback], token_endpoint_auth_method: 'client_secret_post' }),
+    })).json();
+    assert.ok(registered.client_secret);
+    assert.equal(registered.client_secret_expires_at, 0, '0 means it does not expire');
+    const token = (params) => fetch(r.url + '/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: registered.client_id, client_secret: registered.client_secret, ...params }),
+    });
+    const { verifier, answer } = await startSignIn(callback, r, registered);
+    const back = new URL((await answer(r.key)).headers.get('location'));
+    const tokens = await (await token({
+      grant_type: 'authorization_code', code: back.searchParams.get('code'), code_verifier: verifier, redirect_uri: callback,
+    })).json();
+    assert.ok(tokens.refresh_token);
+
+    // The same sign-in as an older relay stored it, its 30 days over.
+    await r.close();
+    const file = path.join(home, 'oauth.json');
+    const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+    store.clients[registered.client_id].client_secret_expires_at = Math.floor(Date.now() / 1000) - 60;
+    fs.writeFileSync(file, JSON.stringify(store));
+    r = await start({ port: 0, home });
+    assert.equal((await token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token })).status, 200);
+  } finally {
+    await r.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // A relay with small limits and a short grace period, and a connector signed in to it.
 async function small(limits) {
   const r = await start({ port: 0, home: fs.mkdtempSync(path.join(os.tmpdir(), 'loui-relay-test-')), auth: limits });

@@ -453,7 +453,12 @@ async function start(options = {}) {
   // The public name is accepted with or without its port, whichever the proxy in front passes on.
   const hosts = new Set([...relayOrigins.map((o) => new URL(o).host), publicUrl.hostname]);
   app.use((req, res, next) => (hosts.has(String(req.headers.host).toLowerCase()) ? next() : res.status(421).send('Wrong host')));
-  app.use(mcpAuthRouter({ provider: auth.provider, issuerUrl: publicUrl, resourceServerUrl: mcpUrl, resourceName: 'Loui' }));
+  app.use(mcpAuthRouter({
+    provider: auth.provider, issuerUrl: publicUrl, resourceServerUrl: mcpUrl, resourceName: 'Loui',
+    // The SDK's client secrets end 30 days after sign-in, in use or not. How
+    // long a connector stays signed in is up to its refresh tokens (auth.js).
+    clientRegistrationOptions: { clientSecretExpirySeconds: 0 },
+  }));
   app.all('/approve', express.urlencoded({ extended: false }), auth.approve);
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
