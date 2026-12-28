@@ -69,6 +69,8 @@ function createAuth(home, limits = {}) {
   const storeFile = path.join(home, 'oauth.json');
   let store = { clients: {}, refresh: {} };
   try { store = JSON.parse(fs.readFileSync(storeFile, 'utf8')); } catch {}
+  // Up to 0.6.16 a connector's secret ended 30 days after it signed in; those signed in then stay so too.
+  for (const c of Object.values(store.clients)) if (c.client_secret_expires_at) c.client_secret_expires_at = 0;
   const save = () => fs.writeFileSync(storeFile, JSON.stringify(store, null, 2), { mode: 0o600 });
 
   const access = new Map(); // token -> { clientId, family, expiresAt }
