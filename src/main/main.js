@@ -292,6 +292,7 @@ function privateSession() {
   shields.attach(ses);
   downloads.attach(ses, { private: true });
   permissions.attach(ses);
+  httpAuth.attach(ses);
   sleep.attach(ses);
   guardrails.attach(ses);
   errorPage.attach(ses);
@@ -461,6 +462,7 @@ function start() {
     tabs, changed: pushState,
     focus: (tab) => { const win = tab.window.win; if (!win.isDestroyed() && win.isFocused()) win.webContents.focus(); },
   });
+  httpAuth.attach(userSes);
   sleep = createSleep({
     tabs, ses: userSes, settings, asking: (id) => permissions.asking(id) || httpAuth.asking(id), save: () => fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2)),
   });
@@ -505,7 +507,7 @@ function start() {
     tabs, changed: pushState, feed: (entry) => broadcast('feed', entry, false), prompts, ended: (id) => consent.forget(id), activity,
   });
   guardrails = createGuardrails({ ses: userSes, tabs, sessions, home: paths.home, changed: pushState, asked: activity.guard });
-  actions = createActions({ tabs, sessions, prompts, changed: pushState, refuse: brave.refuse, guard: guardrails });
+  actions = createActions({ tabs, sessions, prompts, changed: pushState, refuse: (url, s) => brave.refuse(url) || httpAuth.refuse(url, s, userSes), guard: guardrails });
   find = createFind({ tabs, changed: pushState, focus: () => { tabs.win?.webContents.focus(); send('focus-find'); } });
   handle = rpc.createHandler({ run: actions.run, sessions, admit: consent.admit, extra: process.env.LOUI_TEST ? testHook : null });
   link = createLink({
@@ -601,6 +603,7 @@ function start() {
     refreshMenu: () => Menu.setApplicationMenu(appMenu()),
     search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, autofill, link, consent,
     guardrails, activity, reader, updater, defaultBrowser, startPage, chat, voice, history, ses: userSes,
+    forgetSignIns: () => httpAuth.forget(userSes),
   });
 
   tabs.on('change', pushState);

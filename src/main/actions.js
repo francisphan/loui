@@ -48,7 +48,7 @@ const place = (u) => {
   } catch { return u; }
 };
 
-// refuse(url): why sessions may not open an address (see brave.js), or null.
+// refuse(url, session): why a session may not open an address (brave.js, httpauth.js), or null.
 // guard: guardrails.js, which asks the user before consequential actions.
 function createActions({ tabs, sessions, prompts, changed, refuse = () => null, guard }) {
   // The tab a session works in: its group's current tab. A session's first
@@ -434,7 +434,7 @@ function createActions({ tabs, sessions, prompts, changed, refuse = () => null, 
         if (!/^(https?:|about:blank$)/i.test(to)) {
           throw new Error('Only http and https pages can be opened this way.');
         }
-        const refused = refuse(to);
+        const refused = refuse(to, c.session);
         if (refused) throw new Error(refused);
         const tab = new_tab ? fresh(c.session) : c.need();
         if (new_tab) tabs.setCurrent(c.session.group, tab.id);

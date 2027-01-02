@@ -1162,8 +1162,9 @@ which names the site by its address and says so when what you type would not be
 encrypted. *Cancel* (or `Esc`) shows the site's own page instead. Only the page's
 own site can ask, and only in your own tabs: in a Claude session's tab the
 request is refused. What you type is not saved; Chromium remembers it in memory
-until you quit (or the last private window closes). Like a cookie, that sign-in
-then also counts in tabs Claude opens, unless yours was in a private window.
+until you quit (or the last private window closes). Until then the site is closed
+to Claude sessions' tabs, including one you hand over, since Chromium would sign
+them in too. The Claude panel, which works in your own tabs, is not kept out.
 
 The page is drawn into Chromium's own error document (`src/ui/errorpage.*`,
 `src/ui/louis.js`), which has an opaque origin: no bridge, no storage, no

@@ -8,7 +8,7 @@ const { launch } = require('./drive');
 
 const basic = (user, pass) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 let b, router, port;
-let asked = []; // every request the router got: { url, auth }
+let asked = []; // every request the router got: { host, url, auth }
 
 // Like a Netgear router: its 401 page goes straight on to "reset your password".
 // Each test has a folder and realm of its own, so it starts signed out (a
@@ -16,7 +16,7 @@ let asked = []; // every request the router got: { url, auth }
 function serve() {
   const server = http.createServer((req, res) => {
     const url = req.url.split('?')[0];
-    asked.push({ url, auth: req.headers.authorization || null });
+    asked.push({ host: req.headers.host, url, auth: req.headers.authorization || null });
     res.setHeader('access-control-allow-origin', '*');
     if (url === '/unauth.cgi') return res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Reset your password</title>');
     if (url.startsWith('/open')) return res.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Open ${url}</title>`);
@@ -139,9 +139,38 @@ test("a page's own requests are asked about once, and another site's never", asy
   assert.equal((await b.state()).httpAuth, null);
 });
 
+test("a site the user signed in to is closed to Claude's tabs", async () => {
+  // The tests above signed in to router.test. shy.test is the same server, where nobody has.
+  asked = [];
+  const s = b.as('auth-kept-out', 'Kept out');
+  await assert.rejects(s.text('navigate', { url: at('/home/x') }), /signed in to router\.test:\d+ .* keeps Claude's tabs out/);
+  await s.text('navigate', { url: at('/open/shy', 'shy.test') });
+  const tab = (await b.state()).tabs.find((t) => t.title === 'Open /open/shy');
+  const js = (code) => b.ui('tab:js', { id: tab.id, code });
+  // Not from a page of its own either: a request, a picture, a frame, or by going there.
+  assert.equal(await js(`fetch(${JSON.stringify(at('/home/x'))}, { mode: 'no-cors', credentials: 'include' }).then(() => 'sent', () => 'stopped')`), 'stopped');
+  await js(`new Image().src = ${JSON.stringify(at('/home/x'))}; const f = document.createElement('iframe'); f.src = ${JSON.stringify(at('/home/x'))}; document.body.append(f); 1`);
+  await pause(400);
+  await js(`location.href = ${JSON.stringify(at('/home/x'))}; 1`).catch(() => {});
+  await pause(600);
+  assert.deepEqual(asked.filter((r) => r.host.startsWith('router.test')), [], 'nothing reached the router');
+  assert.ok(asked.some((r) => r.host.startsWith('shy.test')), 'and other sites still open');
+  s.end();
+});
+
+test('an address with the name and password in it counts as signing in', async () => {
+  await b.ui('go', at('/open/start'));
+  await titled('Open /open/start');
+  await b.ui('go', `http://admin:p%C3%A4ssword%3A1@inline.test:${port}/inline/x`);
+  await titled('Router home');
+  const s = b.as('auth-inline', 'Inline');
+  await assert.rejects(s.text('navigate', { url: at('/inline/x', 'inline.test') }), /keeps Claude's tabs out/);
+  s.end();
+});
+
 test("a Claude session's tab is refused without asking", async () => {
   const s = b.as('auth-session', 'Auth session');
-  await s.text('navigate', { url: at('/session/x') }).catch(() => {});
+  await s.text('navigate', { url: at('/session/x', 'shy.test') }).catch(() => {});
   await until(() => asked.some((r) => r.url === '/session/x'), 'the session to open it');
   await pause(500);
   for (const t of (await b.state()).tabs) {
@@ -163,6 +192,10 @@ test('a question goes when its tab is handed to a session', async () => {
   await b.ui('handoff:answer', true);
   await lent;
   await none();
+  const before = asked.length;
+  await s.text('history', { action: 'reload' }).catch(() => {});
+  await pause(500);
+  assert.equal(asked.length, before, 'the tab it was lent cannot load the site again either');
   assert.ok(asked.filter((r) => r.url === '/handed/x').every((r) => !r.auth));
   s.end();
 });
