@@ -9,7 +9,7 @@ const SEND = new Set([
   'group:close', 'device:menu', 'relay:set', 'update:install', 'chat:send', 'chat:stop', 'chat:reset',
   'find', 'find:open', 'find:close',
   'download:act', 'download:ask', 'download:clear',
-  'permission:answer', 'permission:forget',
+  'permission:answer', 'permission:forget', 'http-auth:answer',
   'suggest:query', 'suggest:show', 'suggest:hide', 'suggest:pick', 'calc:copy', 'history:list', 'history:remove', 'history:clear',
   'shields:menu', 'shields:set',
   'print', 'print:save-pdf', 'search:set', 'brave:open', 'brave:add', 'brave:remove',

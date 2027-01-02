@@ -1156,6 +1156,15 @@ a press by Claude does not count: only your own keys or mouse in the tab, and
 not within ten seconds of the Claude panel working in it. A page whose process crashed gets the same
 page, saying so, with *Reload*.
 
+A site that asks for a name and password over HTTP itself (a router, a printer,
+a NAS, a dev server) gets a sign-in strip above the page (`src/main/httpauth.js`),
+which names the site by its address and says so when what you type would not be
+encrypted. *Cancel* (or `Esc`) shows the site's own page instead. Only the page's
+own site can ask, and only in your own tabs: in a Claude session's tab the
+request is refused. What you type is not saved; Chromium remembers it in memory
+until you quit (or the last private window closes). Like a cookie, that sign-in
+then also counts in tabs Claude opens, unless yours was in a private window.
+
 The page is drawn into Chromium's own error document (`src/ui/errorpage.*`,
 `src/ui/louis.js`), which has an opaque origin: no bridge, no storage, no
 cookies, and history does not record it.
@@ -1246,6 +1255,7 @@ src/main/print.js     printing and Save as PDF
 src/main/bookmarks.js bookmarks: the bar's folder menus, import, bookmarks.json
 src/main/errorpage.js the page shown when a page can't be opened or has crashed (and Louis's walk)
 src/main/certs.js     certificates the user accepted for this run ("Open anyway")
+src/main/httpauth.js  sites that ask for a name and password over HTTP itself (routers, printers)
 src/main/passwords.js passwords: the encrypted store, offers to save, filling, import
 src/main/taskmanager.js  the task manager window: memory and CPU per tab and process
 src/main/pip.js       watching a session in a small window: its tab's frames, scaled down

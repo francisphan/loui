@@ -41,6 +41,7 @@ const { createBookmarks } = require('./bookmarks');
 const { createErrorPage } = require('./errorpage');
 const { createGuardrails } = require('./guardrails');
 const { createCerts } = require('./certs');
+const { createHttpAuth } = require('./httpauth');
 const { createPasswords, createCipher } = require('./passwords');
 const { createAutofill } = require('./autofill');
 const { createIdentity, HONEST } = require('./identity');
@@ -124,6 +125,7 @@ let errorPage;
 let prompts, consent;
 let guardrails;
 let certs;
+let httpAuth;
 let passwords, autofill;
 let taskManager, defaultBrowser;
 let reader;
@@ -184,11 +186,11 @@ function pushState() {
 
 // The questions a window's chrome is showing, each named so that a new one
 // can be told from one already there: a session's (the helm), a guardrail's,
-// a site's permission, the offer to save a password, an address or a card,
+// a site's permission or sign-in, the offer to save a password, an address or a card,
 // and the one before the last private window closes.
 const questions = (s) => [
   s.prompt && `prompt ${s.prompt.id}`, s.asking && 'handoff', s.guard && `guard ${s.guard.id}`,
-  s.permission && `permission ${s.permission.id}`, s.passwords?.offer && `password ${s.passwords.offer.id}`,
+  s.permission && `permission ${s.permission.id}`, s.httpAuth && `sign-in ${s.httpAuth.id}`, s.passwords?.offer && `password ${s.passwords.offer.id}`,
   s.autofill?.offer && `autofill ${s.autofill.offer.id}`,
   s.window.closing && 'closing',
 ].filter(Boolean);
@@ -242,6 +244,7 @@ const currentState = (w = tabs.window()) => {
     ...autofill.state(),
     ...reader.state(),
     ...certs.state(),
+    ...httpAuth.state(),
     ...voice.state(w),
     claude: chat.account(), // whether Claude Code is signed in, for the panel
   };
@@ -454,8 +457,12 @@ function start() {
   restore = createRestore({ tabs, file: path.join(paths.home, 'tabs.json'), openWindow: () => openWindow({ blank: false }), settings });
   downloads = createDownloads({ ses: userSes, tabs, home: paths.home, changed: pushState });
   permissions = createPermissions({ ses: userSes, tabs, home: paths.home, changed: pushState });
+  httpAuth = createHttpAuth({
+    tabs, changed: pushState,
+    focus: (tab) => { const win = tab.window.win; if (!win.isDestroyed() && win.isFocused()) win.webContents.focus(); },
+  });
   sleep = createSleep({
-    tabs, ses: userSes, settings, permissions, save: () => fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2)),
+    tabs, ses: userSes, settings, asking: (id) => permissions.asking(id) || httpAuth.asking(id), save: () => fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2)),
   });
   history = createHistory({ file: path.join(paths.home, 'history.json'), tabs, changed: () => broadcast('history:changed') });
   suggest = createSuggest({
@@ -739,6 +746,7 @@ const handlers = {
   'download:clear': () => downloads.clear(),
   'permission:answer': (answer) => permissions.answer(answer),
   'permission:forget': (which) => permissions.forget(which),
+  'http-auth:answer': (answer) => httpAuth.answer(answer),
   'suggest:query': (text) => suggest.query(text),
   'suggest:show': (shown) => suggest.show(shown),
   'suggest:hide': () => suggest.hide(),
