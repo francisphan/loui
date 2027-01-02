@@ -44,7 +44,7 @@ function createSettingsWindow({
   settings, save, tabs, home, lockToApp, setTheme, setTabStrip, tabStrip, refreshMenu,
   pageZoom, setPageZoom, spelling, setSpelling,
   search, brave, downloads, sleep, bookmarks, shields, permissions, passwords, autofill, link, consent,
-  guardrails, activity, reader, updater, defaultBrowser, startPage, chat, voice, history, ses,
+  guardrails, activity, reader, updater, defaultBrowser, startPage, chat, voice, history, ses, forgetSignIns,
 }) {
   let win = null;
   let cleared = null; // what "Clear browsing data" last did, for the page to say
@@ -171,7 +171,7 @@ function createSettingsWindow({
       const did = {}; // per kind: pages forgotten, or whether it worked
       if (pages) did.history = history.clearSince(since);
       if (cookies) {
-        did.cookies = await ses.clearStorageData().then(() => ses.clearAuthCache()).then(() => true, () => false);
+        did.cookies = await ses.clearStorageData().then(() => ses.clearAuthCache()).then(() => { forgetSignIns(); return true; }, () => false);
       }
       if (cache) did.cache = await ses.clearCache().then(() => true, () => false);
       cleared = did;

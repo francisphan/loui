@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="bookmarks.css">
   <link rel="stylesheet" href="guardrails.css">
+  <link rel="stylesheet" href="httpauth.css">
   <link rel="stylesheet" href="passwords.css">
   <link rel="stylesheet" href="autofill.css">
   <link rel="stylesheet" href="reader.css">
@@ -121,6 +122,16 @@
       <button id="perm-block" type="button">Block</button>
       <button id="perm-allow" type="button">Allow</button>
     </div>
+    <form id="auth-ask" role="alertdialog" aria-labelledby="auth-text" aria-describedby="auth-note" autocomplete="off" hidden>
+      <div id="auth-body">
+        <span id="auth-text"></span>
+        <span id="auth-note"></span>
+      </div>
+      <input id="auth-user" type="text" placeholder="Username" aria-label="Username" spellcheck="false" autocapitalize="off" autocomplete="off">
+      <input id="auth-pass" type="password" placeholder="Password" aria-label="Password" autocomplete="off">
+      <button id="auth-cancel" type="button">Cancel</button>
+      <button id="auth-go" type="submit">Sign in</button>
+    </form>
     <div id="pw-offer" role="alertdialog" aria-labelledby="pw-offer-text" hidden>
       <span id="pw-offer-text"></span>
       <button id="pw-offer-later" class="quiet" type="button">Not now</button>
@@ -311,6 +322,7 @@
   <script src="find.js"></script>
   <script src="downloads.js"></script>
   <script src="permissions.js"></script>
+  <script src="httpauth.js"></script>
   <script src="history.js"></script>
   <script src="shields.js"></script>
   <script src="bookmarks.js"></script>

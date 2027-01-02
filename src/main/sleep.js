@@ -32,7 +32,7 @@ const EDITED = `(() => {
     !!document.activeElement?.isContentEditable;
 })()`;
 
-function createSleep({ tabs, ses, settings, save, permissions }) {
+function createSleep({ tabs, ses, settings, save, asking }) {
   const downloading = new Map(); // webContents -> downloads running from it
 
   const minutes = () => {
@@ -71,7 +71,7 @@ function createSleep({ tabs, ses, settings, save, permissions }) {
     return !tab.asleep && !!tab.wc && !tab.wc.isDestroyed() &&
       !tabs.onScreen(tab) && tab.group === YOU && !tab.pinned &&
       !tab.loading && !tab.peeking && !tab.wc.isCurrentlyAudible() &&
-      !permissions.asking(tab.id) && !downloading.has(tab.wc);
+      !asking(tab.id) && !downloading.has(tab.wc);
   }
 
   // Whether the page (or any frame in it) holds form input. A page that does
